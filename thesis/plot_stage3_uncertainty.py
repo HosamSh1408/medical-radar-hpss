@@ -75,7 +75,7 @@ def plot_risk_coverage_and_apnea_safety(master: dict[str, Any]) -> list[str]:
     """Generate `stage3_risk_coverage_and_apnea_safety.{pdf,png}`."""
     sel_p30 = master["selective_prediction_by_cohort"]["pool30_sync"]
     r2e_1hz = sel_p30["br_1hz_30s"]["R2e_Causal_DiffHMM_FilterSafe8"]
-    r2a_tla = sel_p30["br_trig_bpm_lag_aligned"]["R2a_Causal_DiffHMM_Linear11"]
+    r2e_tla = sel_p30["br_trig_bpm_lag_aligned"]["R2e_Causal_DiffHMM_FilterSafe8"]
     ap_r2e = master["apnea_pause_safety_by_cohort"]["pool30_sync"]["R2e_Causal_DiffHMM_FilterSafe8"]
     ood_r2e = master["ood_abstention_audit_pool30"]["models"]["R2e_Causal_DiffHMM_FilterSafe8"]
 
@@ -88,7 +88,7 @@ def plot_risk_coverage_and_apnea_safety(master: dict[str, Any]) -> list[str]:
 
     curve_specs_1hz = (
         ("U2_Posterior_SD", r"U2 Post-SD $\tilde{\sigma}_{\mathrm{post},t}$ (1 Hz)", OKABE_ITO["blue"], "-", 1.7),
-        ("U6b_ZeroTuned_Geometric_SQI", r"U6b Geom-SQI (0p, 1 Hz)", OKABE_ITO["green"], "--", 1.6),
+        ("U6b_ZeroTuned_Geometric_SQI", r"U6b Geom-SQI (0 fit wts, 1 Hz)", OKABE_ITO["green"], "--", 1.6),
         ("U6c_LOPO_Calibrated_SQI", r"U6c LOPO-SQI (5p, 1 Hz)", OKABE_ITO["purple"], "-.", 1.4),
         ("U3_Spectral_Entropy_Clean", r"U3 Spec-Ent $H_{\mathrm{spec},t}$ (1 Hz)", OKABE_ITO["orange"], ":", 1.5),
     )
@@ -97,24 +97,24 @@ def plot_risk_coverage_and_apnea_safety(master: dict[str, Any]) -> list[str]:
         y_c = np.asarray(r2e_1hz[pk]["session_macro"]["risk_rmse_curve"], dtype=np.float64)
         ax1.plot(cov_grid, y_c, linestyle=ls, color=col, lw=lw, label=lbl)
 
-    # Also overlay physical -10s Trigger selective curves (R2a U6b vs Random)
-    rand_tla = np.asarray(r2a_tla["U6b_ZeroTuned_Geometric_SQI"]["session_macro"]["random_risk_rmse_curve"], dtype=np.float64)
-    y_tla_u6b = np.asarray(r2a_tla["U6b_ZeroTuned_Geometric_SQI"]["session_macro"]["risk_rmse_curve"], dtype=np.float64)
-    y_tla_u2 = np.asarray(r2a_tla["U2_Posterior_SD"]["session_macro"]["risk_rmse_curve"], dtype=np.float64)
+    # Overlay physical -10s Trigger selective curves for primary R2e model (U6b & U2 vs Random)
+    rand_tla = np.asarray(r2e_tla["U6b_ZeroTuned_Geometric_SQI"]["session_macro"]["random_risk_rmse_curve"], dtype=np.float64)
+    y_tla_u6b = np.asarray(r2e_tla["U6b_ZeroTuned_Geometric_SQI"]["session_macro"]["risk_rmse_curve"], dtype=np.float64)
+    y_tla_u2 = np.asarray(r2e_tla["U2_Posterior_SD"]["session_macro"]["risk_rmse_curve"], dtype=np.float64)
     ax1.plot(cov_grid, rand_tla, ":", color=OKABE_ITO["silver"], lw=1.1, label=r"Random abstention (Trig $-10\,\mathrm{s}$)")
-    ax1.plot(cov_grid, y_tla_u6b, "-", color=OKABE_ITO["vermilion"], lw=1.65, label=r"R2a U6b Geom-SQI (Trig $-10\,\mathrm{s}$)")
-    ax1.plot(cov_grid, y_tla_u2, "--", color=OKABE_ITO["sky"], lw=1.45, label=r"R2a U2 Post-SD (Trig $-10\,\mathrm{s}$)")
+    ax1.plot(cov_grid, y_tla_u6b, "-", color=OKABE_ITO["vermilion"], lw=1.65, label=r"R2e U6b Geom-SQI (Trig $-10\,\mathrm{s}$)")
+    ax1.plot(cov_grid, y_tla_u2, "--", color=OKABE_ITO["sky"], lw=1.45, label=r"R2e U2 Post-SD (Trig $-10\,\mathrm{s}$)")
 
     e_u2_1 = float(r2e_1hz["U2_Posterior_SD"]["session_macro"]["e_aurc_vs_random_rmse_sess"])
     p_u2_1 = float(r2e_1hz["U2_Posterior_SD"]["session_macro"]["p_wilcoxon_patient"])
     e_u6b_p = float(r2e_1hz["U6b_ZeroTuned_Geometric_SQI"]["window_pooled"]["e_aurc_vs_random_rmse"])
-    e_tla = float(r2a_tla["U6b_ZeroTuned_Geometric_SQI"]["session_macro"]["e_aurc_vs_random_rmse_sess"])
-    p_tla = float(r2a_tla["U6b_ZeroTuned_Geometric_SQI"]["session_macro"]["p_wilcoxon_patient"])
+    e_tla = float(r2e_tla["U2_Posterior_SD"]["session_macro"]["e_aurc_vs_random_rmse_sess"])
+    p_tla = float(r2e_tla["U2_Posterior_SD"]["session_macro"]["p_wilcoxon_patient"])
 
     stat_box = (
         rf"R2e U2 $\mathrm{{E\text{{-}}AURC}}_{{\mathrm{{sess}}}}$ (1 Hz): {e_u2_1:+.2f} bpm ($p_{{\mathrm{{pat}}}}={p_u2_1:.3f}$)" + "\n"
-        rf"R2e U6b $\mathrm{{E\text{{-}}AURC}}_{{\mathrm{{pool}}}}$ (1 Hz): {e_u6b_p:+.2f} bpm (0 params)" + "\n"
-        rf"R2a U6b $\mathrm{{E\text{{-}}AURC}}_{{\mathrm{{sess}}}}$ (Trig): {e_tla:+.2f} bpm ($p_{{\mathrm{{pat}}}}={p_tla:.3f}$)"
+        rf"R2e U6b $\mathrm{{E\text{{-}}AURC}}_{{\mathrm{{pool}}}}$ (1 Hz): {e_u6b_p:+.2f} bpm (0 fit wts)" + "\n"
+        rf"R2e U2 $\mathrm{{E\text{{-}}AURC}}_{{\mathrm{{sess}}}}$ (Trig): {e_tla:+.2f} bpm ($p_{{\mathrm{{pat}}}}={p_tla:.3f}$)"
     )
     ax1.text(
         0.03,
@@ -139,8 +139,8 @@ def plot_risk_coverage_and_apnea_safety(master: dict[str, Any]) -> list[str]:
     proxy_rows = (
         ("U1_Posterior_Entropy", "U1 Post-Ent"),
         ("U2_Posterior_SD", "U2 Post-SD"),
-        ("U6b_ZeroTuned_Geometric_SQI", "U6b Geom-SQI (0p)"),
-        ("U6a_ZeroTuned_Additive_SQI", "U6a Add-SQI (0p)"),
+        ("U6b_ZeroTuned_Geometric_SQI", "U6b Geom-SQI (0w)"),
+        ("U6a_ZeroTuned_Additive_SQI", "U6a Add-SQI (0w)"),
         ("U6c_LOPO_Calibrated_SQI", "U6c LOPO-SQI (5p)"),
         ("U5_HQI_Harmonic_Deficit", "U5 1-HQI"),
         ("U3_Spectral_Entropy_Clean", "U3 Spec-Ent (HPSS)"),

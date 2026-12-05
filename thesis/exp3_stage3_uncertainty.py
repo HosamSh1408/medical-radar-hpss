@@ -727,6 +727,7 @@ def _fit_and_archive_frozen_stage4_models(
     r2e_mean_th: np.ndarray,
     r2a_mean_th: np.ndarray,
     r2d_mean_th: np.ndarray,
+    r2g_mean_th: np.ndarray,
     frozen_c4_q_hat_bpm: dict[str, float | None],
     frozen_c5_q_hat_norm: dict[str, float | None],
     frozen_c4_q_hat_bpm_tla: dict[str, float | None],
@@ -752,6 +753,11 @@ def _fit_and_archive_frozen_stage4_models(
         D.DifferentiableSymmetricHMM(mode="linear", decoder="causal_forward", reg_l2=5e-3),
         tr_h0,
         maxiter=200,
+    )
+    r2g_full = DB.fit_diff_hmm_batched(
+        D.DifferentiableSymmetricHMM(mode="freq_cnn_filtersafe", decoder="causal_forward", reg_l2=5e-3, seed=IO.RANDOM_SEED),
+        tr_h0,
+        maxiter=120,
     )
     r2d_full = DB.fit_diff_hmm_batched(
         D.DifferentiableSymmetricHMM(mode="linear", decoder="causal_forward", reg_l2=5e-3),
@@ -812,10 +818,12 @@ def _fit_and_archive_frozen_stage4_models(
         "r2e_lopo_mean_theta": np.asarray(r2e_mean_th, dtype=np.float64),
         "r2a_lopo_mean_theta": np.asarray(r2a_mean_th, dtype=np.float64),
         "r2d_lopo_mean_theta": np.asarray(r2d_mean_th, dtype=np.float64),
+        "r2g_lopo_mean_theta": np.asarray(r2g_mean_th, dtype=np.float64),
         "r2e_full_refit_theta": np.asarray(r2e_full.theta, dtype=np.float64),
         "r2f_full_refit_theta": np.asarray(r2f_full.theta, dtype=np.float64),
         "r2a_full_refit_theta": np.asarray(r2a_full.theta, dtype=np.float64),
         "r2d_full_refit_theta": np.asarray(r2d_full.theta, dtype=np.float64),
+        "r2g_full_refit_theta": np.asarray(r2g_full.theta, dtype=np.float64),
         "r3c_ridge_coef": np.asarray(ridge_mdl.coef_, dtype=np.float64),
         "r3c_ridge_intercept": np.array([float(ridge_mdl.intercept_)], dtype=np.float64),
         "r3c_ridge_mean": np.asarray(r3c_res["mean"], dtype=np.float64),
@@ -858,6 +866,8 @@ def _fit_and_archive_frozen_stage4_models(
         "frozen_r2a_full_refit_interpretable": r2a_full.interpretable_params(),
         "frozen_r2d_full_refit_theta": r2d_full.theta.tolist(),
         "frozen_r2d_full_refit_interpretable": r2d_full.interpretable_params(),
+        "frozen_r2g_full_refit_theta": r2g_full.theta.tolist(),
+        "frozen_r2g_full_refit_interpretable": r2g_full.interpretable_params(),
         "frozen_r3c_ridge_439_summary": {
             "n_params": int(r3c_res["n_params"]),
             "selected_alpha": float(r3c_res["selected_alpha"]),
@@ -1118,6 +1128,7 @@ def main() -> None:
     print("[EXP-3] Running OOD abstention audit (WGN N=200 seed=20261011, 5-seed surrogates, UCD telemetry)...")
     r2e_mean_th = np.asarray(s2_master["verification_controls"]["r2e_mean_theta"], dtype=np.float64)
     r2a_mean_th = np.asarray(s2_master["verification_controls"]["r2a_mean_theta"], dtype=np.float64)
+    r2g_mean_th = np.asarray(s2_master["verification_controls"]["r2g_mean_theta"], dtype=np.float64)
     r2d_mean_th = np.mean(np.asarray(p30_r2d_thetas, dtype=np.float64), axis=0)
     # Modal / median R1a, R1h & R1f cfg on pool30_sync
     r1a_cfgs_list = list(p30_r1_sel_cfgs["R1a_Online_Forward_MMSE_0s"].values())
@@ -1181,40 +1192,147 @@ def main() -> None:
         frozen_c4_q_hat_bpm_tla[a_str] = None if c4_rg_t["is_vacuous"] else float(np.mean([f["q_hat_bpm"] for f in c4_rg_t["folds"]]))
         frozen_c5_q_hat_norm_tla[a_str] = None if c5_rg_t["is_vacuous"] else float(np.mean([f["q_hat_norm"] for f in c5_rg_t["folds"]]))
 
-    # Exact full-cohort (K=11) patient-exchangeable conformal quantiles across pool30_sync 1 Hz OOF residuals
+    # Exact full-cohort (K=11) & LOPO-mean patient-exchangeable conformal quantiles per model (no R2e reuse!)
     p30_pats = sorted({IO.patient_id_of(m) for m in p30_sessions})
-    p30_abs_err_by_pat = {
-        p: np.concatenate([
-            np.abs(
-                arch_s2[f"pred__R2e_Causal_DiffHMM_FilterSafe8__{m}"][ref_1hz_map[m][1]].astype(np.float64)
-                - ref_1hz_map[m][0][ref_1hz_map[m][1]]
-            )
-            for m in p30_sessions if IO.patient_id_of(m) == p
-        ])
-        for p in p30_pats
+    p30_r1a_preds, p30_r1a_unc, _ = _decode_rung1_with_uncertainty("pool30_sync", ref_1hz_map, feat_caches, rung1_dec_all)
+    own_q_models = (
+        "R2e_Causal_DiffHMM_FilterSafe8",
+        "R2a_Causal_DiffHMM_Linear11",
+        "R1a_Online_Forward_MMSE_0s",
+    )
+    frozen_c4_by_model_full_k11_1hz: dict[str, dict[str, float | None]] = {}
+    frozen_c5_by_model_full_k11_1hz: dict[str, dict[str, float | None]] = {}
+    frozen_c4_by_model_lopo_1hz: dict[str, dict[str, float | None]] = {}
+    frozen_c5_by_model_lopo_1hz: dict[str, dict[str, float | None]] = {}
+    for km_q in own_q_models:
+        cf_km = conformal_by_cohort["pool30_sync"]["br_1hz_30s"][km_q]["by_alpha"]
+        frozen_c4_by_model_lopo_1hz[km_q] = {}
+        frozen_c5_by_model_lopo_1hz[km_q] = {}
+        for a_str in ("0.05", "0.10", "0.20", "0.30"):
+            c4_m = cf_km[a_str]["regimes"]["C4_PatientExchangeable_Hierarchical_LOPO"]
+            c5_m = cf_km[a_str]["regimes"]["C5_LocallyAdaptive_BayesConformal_Hierarchical_LOPO"]
+            frozen_c4_by_model_lopo_1hz[km_q][a_str] = None if c4_m["is_vacuous"] else float(np.mean([f["q_hat_bpm"] for f in c4_m["folds"]]))
+            frozen_c5_by_model_lopo_1hz[km_q][a_str] = None if c5_m["is_vacuous"] else float(np.mean([f["q_hat_norm"] for f in c5_m["folds"]]))
+
+        ae_pat_m = {}
+        ne_pat_m = {}
+        for p in p30_pats:
+            ae_list, ne_list = [], []
+            for m in p30_sessions:
+                if IO.patient_id_of(m) != p:
+                    continue
+                vv = ref_1hz_map[m][1]
+                rf = ref_1hz_map[m][0][vv]
+                if km_q == "R1a_Online_Forward_MMSE_0s":
+                    pr_v = p30_r1a_preds[km_q][m][vv].astype(np.float64)
+                    sd_v = p30_r1a_unc[km_q][m]["post_sd_bpm"][vv].astype(np.float64)
+                else:
+                    pr_v = arch_s2[f"pred__{km_q}__{m}"][vv].astype(np.float64)
+                    sd_v = arch_s2[f"unc_sd__{km_q}__{m}"][vv].astype(np.float64)
+                ae_v = np.abs(pr_v - rf)
+                ae_list.append(ae_v)
+                ne_list.append(ae_v / np.maximum(sd_v, 1.0))
+            ae_pat_m[p] = np.concatenate(ae_list)
+            ne_pat_m[p] = np.concatenate(ne_list)
+
+        frozen_c4_by_model_full_k11_1hz[km_q] = {}
+        frozen_c5_by_model_full_k11_1hz[km_q] = {}
+        for a_val in UQ.ALPHA_CONFORMAL_GRID:
+            a_str = f"{a_val:.2f}"
+            tcov = 1.0 - float(a_val)
+            pqs_abs = np.array([float(np.quantile(ae_pat_m[p], tcov)) for p in p30_pats], dtype=np.float64)
+            pqs_norm = np.array([float(np.quantile(ne_pat_m[p], tcov)) for p in p30_pats], dtype=np.float64)
+            q4_k, _, v4_k = UQ.empirical_order_statistic(pqs_abs, float(a_val))
+            q5_k, _, v5_k = UQ.empirical_order_statistic(pqs_norm, float(a_val))
+            frozen_c4_by_model_full_k11_1hz[km_q][a_str] = None if v4_k else float(q4_k)
+            frozen_c5_by_model_full_k11_1hz[km_q][a_str] = None if v5_k else float(q5_k)
+
+    frozen_c4_q_hat_bpm_full_k11_1hz = dict(frozen_c4_by_model_full_k11_1hz["R2e_Causal_DiffHMM_FilterSafe8"])
+    frozen_c5_q_hat_norm_full_k11_1hz = dict(frozen_c5_by_model_full_k11_1hz["R2e_Causal_DiffHMM_FilterSafe8"])
+
+    # Strictly causal out-of-fold LOPO abstention thresholding & training-fold OOD barrier calibration on R2e
+    causal_lopo_abstention: dict[str, Any] = {}
+    r2e_px = p30_proxies_by_model["R2e_Causal_DiffHMM_FilterSafe8"]
+    for pk_c in ("U2_Posterior_SD", "U6b_ZeroTuned_Geometric_SQI"):
+        sess_ret_rmses, pause_rejs, reg_rejs = [], [], []
+        for fold in IO.iter_lopo_folds("pool30_sync"):
+            tr_ms_c = [m for m in fold.train_sessions if m in p30_sessions]
+            te_ms_c = [m for m in fold.test_sessions if m in p30_sessions]
+            u_tr = np.concatenate([r2e_px[pk_c][m][ref_1hz_map[m][1]] for m in tr_ms_c])
+            tau_80 = float(np.quantile(u_tr, 0.80))
+            for m in te_ms_c:
+                vv = ref_1hz_map[m][1]
+                u_m = r2e_px[pk_c][m][vv]
+                err_m = arch_s2[f"pred__R2e_Causal_DiffHMM_FilterSafe8__{m}"][vv].astype(np.float64) - ref_1hz_map[m][0][vv]
+                keep = u_m <= tau_80
+                if not np.any(keep):
+                    keep[int(np.argmin(u_m))] = True
+                sess_ret_rmses.append(float(np.sqrt(np.mean(err_m[keep] ** 2))))
+                pz_m = pause_map[m][vv]
+                rej_m = ~keep
+                pause_rejs.append(rej_m[pz_m])
+                reg_rejs.append(rej_m[~pz_m])
+        pr_p = float(np.mean(np.concatenate(pause_rejs)))
+        pr_r = float(np.mean(np.concatenate(reg_rejs)))
+        causal_lopo_abstention[pk_c] = {
+            "rmse_sess_causal_train_q80_1hz": float(np.mean(sess_ret_rmses)),
+            "pause_rejection_rate_pooled": pr_p,
+            "regular_rejection_rate_pooled": pr_r,
+            "pause_rejection_risk_ratio_pooled": float(pr_p / max(1e-12, pr_r)),
+        }
+
+    # Out-of-fold training-percentile calibration of tau_ood^(k) on causal temporal mixture entropy
+    hmix_by_sess = {m: UQ.causal_temporal_spectral_entropy(sal_caches[m][0], history_hops=3) for m in p30_sessions}
+    rng_wgn = np.random.default_rng(IO.RANDOM_SEED)
+    wgn_hmix_list = []
+    for _ in range(200):
+        bi_w = rng_wgn.normal(0.0, 1.0, size=480)
+        bq_w = rng_wgn.normal(0.0, 1.0, size=480)
+        dr_w = bandpass(csd(bi_w, bq_w))
+        dh_w = bandpass(mitigate_hpss(dr_w)["x_hat"])
+        ph_w = D.extract_salience_features_window(dr_w, dh_w, autocorr_coarse(dh_w), VT.BR_GRID_1BPM)
+        wgn_hmix_list.append(float(UQ.spectral_shannon_entropy_from_log_salience(ph_w[None, :, 0])[0]))
+    wgn_hmix_arr = np.asarray(wgn_hmix_list, dtype=np.float64)
+    oof_tau_ood_audit: dict[str, Any] = {}
+    for q_pct in (0.90, 0.93, 0.95):
+        taus_k = []
+        u6b_oof_by_sess: dict[str, np.ndarray] = {}
+        wgn_scores_folds = []
+        for fold in IO.iter_lopo_folds("pool30_sync"):
+            tr_ms_o = [m for m in fold.train_sessions if m in p30_sessions]
+            te_ms_o = [m for m in fold.test_sessions if m in p30_sessions]
+            hm_tr = np.concatenate([hmix_by_sess[m][ref_1hz_map[m][1]] for m in tr_ms_o])
+            tk = float(np.quantile(hm_tr, q_pct))
+            taus_k.append(tk)
+            for m in te_ms_o:
+                u1_m = r2e_px["U1_Posterior_Entropy"][m]
+                u2_m = r2e_px["U2_Posterior_SD"][m]
+                b_m = np.clip((hmix_by_sess[m] - tk) / max(1e-6, 1.0 - tk), 0.0, 1.0)
+                u6b_oof_by_sess[m] = np.clip(1.0 - ((1.0 - u2_m) * (1.0 - u1_m) * (1.0 - b_m)) ** (1.0 / 3.0), 0.0, 1.0)
+            b_wgn = np.clip((wgn_hmix_arr - tk) / max(1e-6, 1.0 - tk), 0.0, 1.0)
+            # Conservative lower-bound WGN U6b score using b_wgn tail veto alone (>= 1 - (1 - b_wgn)^(1/3))
+            u_in_fold = np.concatenate([u6b_oof_by_sess[m][ref_1hz_map[m][1]] for m in te_ms_o])
+            u_wgn_fold = 1.0 - (1.0 - b_wgn) ** (1.0 / 3.0)
+            wgn_scores_folds.append(float(UQ.exact_auroc_and_fpr95(u_in_fold, u_wgn_fold)["auroc"]))
+        ap_oof = UQ.evaluate_apnea_pause_safety(
+            p30_sessions,
+            {"U6b_ZeroTuned_Geometric_SQI": u6b_oof_by_sess},
+            {m: ref_1hz_map[m][1] for m in p30_sessions},
+            pause_map,
+            safety_ratio_limit=1.15,
+        )["U6b_ZeroTuned_Geometric_SQI"]
+        oof_tau_ood_audit[f"train_p{int(round(100*q_pct))}"] = {
+            "tau_ood_mean": float(np.mean(taus_k)),
+            "tau_ood_min": float(np.min(taus_k)),
+            "tau_ood_max": float(np.max(taus_k)),
+            "pause_ratio_pooled_at_80": float(ap_oof["pooled_threshold_rejection"]["0.80"]["rejection_risk_ratio"]),
+            "apnea_safe_at_80": bool(ap_oof["apnea_safe_at_80pct_pooled"]),
+            "wgn_auroc_oof_mean": float(np.mean(wgn_scores_folds)),
+        }
+    causal_lopo_abstention_and_ood_audit = {
+        "causal_out_of_fold_q80_abstention_r2e": causal_lopo_abstention,
+        "training_fold_tau_ood_calibration_r2e": oof_tau_ood_audit,
     }
-    p30_norm_err_by_pat = {
-        p: np.concatenate([
-            np.abs(
-                arch_s2[f"pred__R2e_Causal_DiffHMM_FilterSafe8__{m}"][ref_1hz_map[m][1]].astype(np.float64)
-                - ref_1hz_map[m][0][ref_1hz_map[m][1]]
-            )
-            / np.maximum(arch_s2[f"unc_sd__R2e_Causal_DiffHMM_FilterSafe8__{m}"][ref_1hz_map[m][1]].astype(np.float64), 1.0)
-            for m in p30_sessions if IO.patient_id_of(m) == p
-        ])
-        for p in p30_pats
-    }
-    frozen_c4_q_hat_bpm_full_k11_1hz: dict[str, float | None] = {}
-    frozen_c5_q_hat_norm_full_k11_1hz: dict[str, float | None] = {}
-    for a_val in UQ.ALPHA_CONFORMAL_GRID:
-        a_str = f"{a_val:.2f}"
-        tcov = 1.0 - float(a_val)
-        pqs_abs = np.array([float(np.quantile(p30_abs_err_by_pat[p], tcov)) for p in p30_pats], dtype=np.float64)
-        pqs_norm = np.array([float(np.quantile(p30_norm_err_by_pat[p], tcov)) for p in p30_pats], dtype=np.float64)
-        q4_k, _, v4_k = UQ.empirical_order_statistic(pqs_abs, float(a_val))
-        q5_k, _, v5_k = UQ.empirical_order_statistic(pqs_norm, float(a_val))
-        frozen_c4_q_hat_bpm_full_k11_1hz[a_str] = None if v4_k else float(q4_k)
-        frozen_c5_q_hat_norm_full_k11_1hz[a_str] = None if v5_k else float(q5_k)
 
     print("[EXP-3] Fitting full-cohort K=11 Rung 2 & Rung 3 models and archiving frozen_stage4_models.npz...")
     frozen_s4_info = _fit_and_archive_frozen_stage4_models(
@@ -1227,6 +1345,7 @@ def main() -> None:
         r2e_mean_th,
         r2a_mean_th,
         r2d_mean_th,
+        r2g_mean_th,
         frozen_c4_q_hat_bpm,
         frozen_c5_q_hat_norm,
         frozen_c4_q_hat_bpm_tla,
@@ -1278,20 +1397,25 @@ def main() -> None:
             "frozen_r2e_mean_theta": r2e_mean_th.tolist(),
             "frozen_r2a_mean_theta": r2a_mean_th.tolist(),
             "frozen_r2d_mean_theta": r2d_mean_th.tolist(),
+            "frozen_r2g_mean_theta": r2g_mean_th.tolist(),
             "frozen_c4_q_hat_bpm_pool30_1hz": frozen_c4_q_hat_bpm,
             "frozen_c5_q_hat_norm_pool30_1hz": frozen_c5_q_hat_norm,
             "frozen_c4_q_hat_bpm_pool30_trig_lag_aligned": frozen_c4_q_hat_bpm_tla,
             "frozen_c5_q_hat_norm_pool30_trig_lag_aligned": frozen_c5_q_hat_norm_tla,
             "frozen_c4_q_hat_bpm_full_k11_1hz": frozen_c4_q_hat_bpm_full_k11_1hz,
             "frozen_c5_q_hat_norm_full_k11_1hz": frozen_c5_q_hat_norm_full_k11_1hz,
+            "frozen_c4_by_model_full_k11_1hz": frozen_c4_by_model_full_k11_1hz,
+            "frozen_c5_by_model_full_k11_1hz": frozen_c5_by_model_full_k11_1hz,
+            "frozen_c4_by_model_lopo_1hz": frozen_c4_by_model_lopo_1hz,
+            "frozen_c5_by_model_lopo_1hz": frozen_c5_by_model_lopo_1hz,
             **frozen_s4_info,
             "stage4_l4_evaluation_protocol": {
                 "external_dataset": "external_data/gleichauf2024/",
-                "zero_touch_policy": "Strict zero-touch evaluation of hard-frozen Stage 3 models and C4/C5 quantiles; zero parameter tuning on external data.",
+                "zero_touch_policy": "Strict zero-touch evaluation of hard-frozen Stage 3 models and own-model C4/C5 quantiles; zero parameter tuning on external data.",
                 "primary_inband_stratum_bpm": [28.0, 80.0],
-                "primary_inband_rationale": "Within locked 0.40-1.50 Hz (24-90 bpm) 4th-order Butterworth bandpass and [18, 90] bpm HMM grid.",
+                "primary_inband_rationale": "Within locked 0.30-3.00 Hz (18-180 bpm) 64-tap zero-phase Kaiser FIR bandpass (beta=6.5; flat passband >= 28 bpm) and [18, 90] bpm HMM grid.",
                 "secondary_out_of_passband_low_rate_stratum_bpm": [10.0, 24.0],
-                "secondary_out_of_passband_rationale": "At/below 0.40 Hz (24 bpm) FIR high-pass cutoff skirt; isolates fundamental attenuation vs harmonic aliasing.",
+                "secondary_out_of_passband_rationale": "At/below 0.30 Hz (18 bpm) Kaiser FIR low-frequency transition skirt (-18.90 dB double-bandpass |H|^4 amplitude attenuation at 20 bpm vs 40 bpm).",
             },
         },
     }
@@ -1364,6 +1488,7 @@ def main() -> None:
         "finite_k_conformal_by_cohort": conformal_by_cohort,
         "lopo_calibrated_sqi_weights_pool30": lopo_sqi_weight_summary,
         "lopo_calibrated_sqi_fold_logs_pool30": p30_cal_logs_by_model,
+        "causal_lopo_abstention_and_ood_audit": causal_lopo_abstention_and_ood_audit,
         "verification_controls": controls,
     }
     json.dumps(payload, allow_nan=False)

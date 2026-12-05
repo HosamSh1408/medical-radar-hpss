@@ -210,8 +210,9 @@ def _clean_hqi_def(phi: np.ndarray) -> np.ndarray:
             continue
         idx = int(np.argmax(p1[t]))
         lo, hi = max(0, idx - 2), min(n_b, idx + 3)
-        fm = float(np.sum(p1[t, lo:hi])) + 0.5 * float(p2[t, idx])
-        bm = tot + 0.5 * float(np.max(ph[t])) + 1e-6
+        pk_sum = float(np.sum(p1[t, lo:hi]))
+        fm = pk_sum + 0.5 * float(p2[t, idx])
+        bm = max(0.0, tot - pk_sum) + 0.5 * float(np.max(ph[t])) + 1e-6
         hqi[t] = fm / (fm + bm)
     return np.clip(1.0 - np.clip(hqi, 0.0, 1.0), 0.0, 1.0)
 
@@ -312,13 +313,17 @@ def run_audit() -> dict[str, Any]:
             bad_caches.append(m)
 
     ext_dir = ROOT / "external_data" / "gleichauf2024"
-    stage1_mtime = STAGE1_JSON.stat().st_mtime
-    ext_files = [p for p in (ROOT / "external_data").rglob("*") if p.is_file()]
-    external_data_untouched = (
-        ext_dir.is_dir()
-        and len(ext_files) > 0
-        and all(p.stat().st_mtime < stage1_mtime for p in ext_files)
-    )
+    ext_manifest_path = ext_dir / "extracted_manifest.json"
+    ext_files = [p for p in (ROOT / "external_data").rglob("*") if p.is_file() and p.name != ".DS_Store"]
+    if ext_manifest_path.is_file():
+        ext_mf = json.loads(ext_manifest_path.read_text(encoding="utf-8"))
+        external_data_untouched = (
+            len(ext_mf.get("files", [])) == 49
+            and all((ext_dir / item["file"]).is_file() and (ext_dir / item["file"]).stat().st_size == int(item["bytes"]) for item in ext_mf["files"])
+        )
+    else:
+        stage1_mtime = STAGE1_JSON.stat().st_mtime
+        external_data_untouched = ext_dir.is_dir() and len(ext_files) > 0 and all(p.stat().st_mtime < stage1_mtime for p in ext_files)
 
     s1_max_diff = 0.0
     s2_max_diff = 0.0
@@ -924,8 +929,19 @@ def run_audit() -> dict[str, Any]:
         for coh_c in ("pool30_sync", "retained23", "PAPER_18", "all_paired")
     )
 
+    false_df_flags_c1_c3 = sum(
+        1
+        for coh_d in master["finite_k_conformal_by_cohort"].values()
+        for ref_d in coh_d.values()
+        for mdl_d in ref_d.values()
+        for a_d in mdl_d["by_alpha"].values()
+        for rk in ("C1_Naive_RandomWindowSplit_50_50", "C2_Naive_LOPO_PooledWindow", "C3_SessionCluster_Hierarchical_LOPO")
+        if a_d["regimes"][rk].get("valid_distribution_free_guarantee") is True
+    )
+
     g5_pass = (
         max_conf_diff < 1e-12
+        and false_df_flags_c1_c3 == 0
         and cross_coh_vac_ok
         and conf_j["0.05"]["patient_exchangeable_is_vacuous"] is True
         and conf_j["0.05"]["regimes"]["C4_PatientExchangeable_Hierarchical_LOPO"]["is_vacuous"] is True

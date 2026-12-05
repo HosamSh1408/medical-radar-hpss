@@ -34,7 +34,7 @@
       "wgn_auroc_u3": 0.9796227409638554,
       "wgn_auroc_u6a": 0.9935444277108434,
       "wgn_auroc_u6b": 0.9985692771084337,
-      "wgn_auroc_u6c": 0.9635067771084337
+      "wgn_auroc_u6c": 0.9653230421686747
     },
     "gate5_cleanroom_finite_k_conformal": {
       "passed": true,

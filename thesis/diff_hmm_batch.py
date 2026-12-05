@@ -21,12 +21,14 @@ class PreparedHmmBatch:
     t_max: int
     n_b: int
     n_ch: int
-    phi_pad: np.ndarray    # (S, T_max, N_B, 6)
-    phi_flat: np.ndarray   # (S * T_max * N_B, 6)
-    ref_pad: np.ndarray    # (T_max, S)
-    valid_pad: np.ndarray  # (T_max, S) bool
-    active_pad: np.ndarray # (T_max, S) bool
-    n_val: np.ndarray      # (S,) float64
+    phi_pad: np.ndarray            # (S, T_max, N_B, 6)
+    phi_flat: np.ndarray           # (S * T_max * N_B, 6)
+    ref_pad: np.ndarray            # (T_max, S)
+    valid_pad: np.ndarray          # (T_max, S) bool
+    active_pad: np.ndarray         # (T_max, S) bool
+    n_val: np.ndarray              # (S,) float64
+    phi_fs_act_flat: np.ndarray    # (N_act * N_B, 3)
+    phi_sym12_act_flat: np.ndarray # (N_act * N_B, 12)
 
 
 def prepare_hmm_batch(
@@ -56,6 +58,13 @@ def prepare_hmm_batch(
 
     n_val = np.maximum(1.0, np.sum(valid_pad, axis=0).astype(np.float64))
     phi_flat = np.ascontiguousarray(phi_pad.reshape(n_sess * t_max * n_b, n_ch))
+    act_st = active_pad.T
+    phi_fs_act = phi_pad[:, :, :, D.FILTERSAFE_CH_IDX][act_st]
+    n_act = int(phi_fs_act.shape[0])
+    phi_fs_act_flat = np.ascontiguousarray(phi_fs_act.reshape(n_act * n_b, len(D.FILTERSAFE_CH_IDX)))
+    phi_sym12_act_flat = np.ascontiguousarray(
+        D._symmetric_edge_conv7_basis(phi_fs_act).reshape(n_act * n_b, 4 * len(D.FILTERSAFE_CH_IDX))
+    )
     return PreparedHmmBatch(
         n_sess=n_sess,
         t_max=t_max,
@@ -67,6 +76,8 @@ def prepare_hmm_batch(
         valid_pad=valid_pad,
         active_pad=active_pad,
         n_val=n_val,
+        phi_fs_act_flat=phi_fs_act_flat,
+        phi_sym12_act_flat=phi_sym12_act_flat,
     )
 
 
@@ -88,17 +99,18 @@ def batch_loss_and_grad(
 
     # 1. Batched emission logits over (S * T_max * N_B, C)
     phi_fs_flat = None
+    act_st = None
     if model.mode == "linear":
         w = th[:6]
         k1, k2 = float(th[6]), float(th[7])
-        s_pt_flat = batch.phi_flat @ w
+        s_pt = (batch.phi_flat @ w).reshape(n_sess, t_max, n_b)
         h_act_flat = None
         w2 = None
     elif model.mode == "linear_filtersafe":
         phi_fs_flat = np.ascontiguousarray(batch.phi_flat[:, D.FILTERSAFE_CH_IDX])
         w = th[:3]
         k1, k2 = float(th[3]), float(th[4])
-        s_pt_flat = phi_fs_flat @ w
+        s_pt = (phi_fs_flat @ w).reshape(n_sess, t_max, n_b)
         h_act_flat = None
         w2 = None
     elif model.mode == "mlp":
@@ -108,11 +120,21 @@ def batch_loss_and_grad(
         w2 = th[34:38]
         k1, k2 = float(th[38]), float(th[39])
         h_act_flat = np.tanh(batch.phi_flat @ w1 + b1)
-        s_pt_flat = (batch.phi_flat @ w_res) + (h_act_flat @ w2)
+        s_pt = ((batch.phi_flat @ w_res) + (h_act_flat @ w2)).reshape(n_sess, t_max, n_b)
+    elif model.mode == "freq_cnn_filtersafe":
+        act_st = batch.active_pad.T
+        w_res = th[:3]
+        w1 = th[3:171].reshape(12, 14)
+        b1 = th[171:185]
+        w2 = th[185:199]
+        k1, k2 = float(th[199]), float(th[200])
+        h_act_flat = np.tanh(batch.phi_sym12_act_flat @ w1 + b1)
+        s_pt_act = ((batch.phi_fs_act_flat @ w_res) + (h_act_flat @ w2)).reshape(-1, n_b)
+        s_pt = np.zeros((n_sess, t_max, n_b), dtype=np.float64)
+        s_pt[act_st] = s_pt_act
     else:
         raise ValueError(f"Unsupported mode: {model.mode!r}")
 
-    s_pt = s_pt_flat.reshape(n_sess, t_max, n_b)
     s_pad = np.pad(s_pt, ((0, 0), (0, 0), (2, 2)), mode="edge")
     ell_stb = (
         k2 * s_pad[:, :, :-4]
@@ -249,7 +271,7 @@ def batch_loss_and_grad(
         total_grad[:3] = g_spt_flat @ phi_fs_flat
         total_grad[3] = g_k1
         total_grad[4] = g_k2
-    else:
+    elif model.mode == "mlp":
         assert h_act_flat is not None and w2 is not None
         total_grad[:6] = g_spt_flat @ batch.phi_flat
         total_grad[34:38] = g_spt_flat @ h_act_flat
@@ -258,6 +280,16 @@ def batch_loss_and_grad(
         total_grad[6:30] = (batch.phi_flat.T @ g_pre_flat).ravel()
         total_grad[38] = g_k1
         total_grad[39] = g_k2
+    elif model.mode == "freq_cnn_filtersafe":
+        assert h_act_flat is not None and w2 is not None and act_st is not None
+        g_spt_act_flat = np.ascontiguousarray(g_pad[:, :, 2:-2][act_st]).reshape(-1)
+        total_grad[:3] = g_spt_act_flat @ batch.phi_fs_act_flat
+        total_grad[185:199] = g_spt_act_flat @ h_act_flat
+        g_pre_flat = (g_spt_act_flat[:, None] * w2[None, :]) * (1.0 - h_act_flat * h_act_flat)
+        total_grad[171:185] = np.sum(g_pre_flat, axis=0)
+        total_grad[3:171] = (batch.phi_sym12_act_flat.T @ g_pre_flat).ravel()
+        total_grad[199] = g_k1
+        total_grad[200] = g_k2
 
     total_grad[-3] += float(np.sum(g_t * dt_ss))
     total_grad[-2] += float(np.sum(g_t * dt_sj))

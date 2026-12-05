@@ -65,18 +65,24 @@ historical 18-measurement subset.
   \end{tabular}
 \end{table}
 
-The primary error estimand is the equal-session macro-average of session RMSEs,
-$\rmseSess= S^{-1}\sum_s \rmseSession{s}$. Each session therefore contributes equally,
-regardless of how many valid windows it contains. The window-pooled statistic $\rmsePool$ weights
-windows equally and can differ materially. Accuracy is defined per window as the percentage of
-valid windows for which $|e_{s,w}|<\delta$, written $\accTau{\delta}$ with a strict inequality;
-unless explicitly labeled as pooled, cohort tables in this chapter report the equal-session
-macro-average of per-session $\accTau{\delta}$.
-Within-session association, $\rWithin$, is the repeated-measures ANCOVA correlation, while
-$\rWithinSessMean$ is the unweighted mean of per-session Pearson correlations. These summaries
-answer different questions and are not interchangeable. For example, under the cached v1 lag on
-\texttt{PAPER\_18}, HPSS has $\rmseSess=6.798$ bpm and $\rmsePool=7.217$ bpm; the mean of per-session
-correlations is $\rWithinSessMean=0.465$, whereas $\rWithin=0.445$.
+Let $\mathcal{W}_s$ denote the valid 30\,s sliding windows of session $s \in \{1,\dots,\sessCount\}$, let $\mathcal{S}_p$ index the sessions belonging to infant $p \in \{1,\dots,K\}$, and let $e_{s,w} = \hat{f}_{s,w} - f^{\mathrm{ref}}_{s,w}$ denote the signed window error in \si{\bpm}. To avoid conflating window-dominated, session-balanced, and infant-balanced error summaries, we distinguish four hierarchical RMSE estimands:
+\begin{align}
+  \rmseSession{s} &= \sqrt{\frac{1}{|\mathcal{W}_s|}\sum_{w\in\mathcal{W}_s} e_{s,w}^2},
+  &
+  \rmseSess &= \frac{1}{\sessCount}\sum_{s=1}^{\sessCount}\rmseSession{s},
+  \nonumber\\
+  \rmsePat &= \frac{1}{K}\sum_{p=1}^{K}\frac{1}{|\mathcal{S}_p|}\sum_{s\in\mathcal{S}_p}\rmseSession{s},
+  &
+  \rmsePool &= \sqrt{\frac{\sum_{s=1}^{\sessCount}\sum_{w\in\mathcal{W}_s} e_{s,w}^2}{\sum_{s=1}^{\sessCount}|\mathcal{W}_s|}}.
+  \label{eq:ch3_estimands}
+\end{align}
+Throughout this thesis, equal-session $\rmseSess$ serves as the primary point estimand alongside infant-clustered inference ($\rmsePat$), because valid window counts vary by \textbf{26-fold} across the $11$ infants in \texttt{pool30\_sync}: Infant~2 (Session~\texttt{2.3}) contributes only $42$ valid windows ($0.63\%$ of the cohort), whereas Infant~7 contributes $1{,}088$ valid windows ($16.4\%$). Window-pooled $\rmsePool$ weights long, quiet sessions disproportionately and can diverge substantially from macro-averaged summaries. Threshold accuracy $\accTau{\delta}$ is defined with strict inequality $|e_{s,w}| < \delta$ and reported as the equal-session macro-average unless explicitly marked pooled. Within-session dynamic tracking is quantified via the repeated-measures ANCOVA correlation \citep{bland1995calculating,bakdash2017repeated}:
+\begin{equation}
+  \rWithin = \frac{\sum_{s=1}^{\sessCount}\sum_{w\in\mathcal{W}_s}\bigl(\hat{f}_{s,w}-\bar{\hat{f}}_s\bigr)\bigl(f^{\mathrm{ref}}_{s,w}-\bar{f}^{\mathrm{ref}}_s\bigr)}
+  {\sqrt{\sum_{s=1}^{\sessCount}\sum_{w\in\mathcal{W}_s}\bigl(\hat{f}_{s,w}-\bar{\hat{f}}_s\bigr)^2}\,\sqrt{\sum_{s=1}^{\sessCount}\sum_{w\in\mathcal{W}_s}\bigl(f^{\mathrm{ref}}_{s,w}-\bar{f}^{\mathrm{ref}}_s\bigr)^2}},
+  \label{eq:ch3_rmcorr}
+\end{equation}
+which removes between-session intercept shifts via session means $(\bar{\hat{f}}_s, \bar{f}^{\mathrm{ref}}_s)$ while remaining distinct from the unweighted session-mean Pearson correlation $\rWithinSessMean$. Under the cached \texttt{v1} lag on \texttt{PAPER\_18}, for example, HPSS yields $\rmseSess=6.798\,\mathrm{bpm}$ versus $\rmsePool=7.217\,\mathrm{bpm}$, and $\rWithinSessMean=0.465$ versus $\rWithin=0.445$.
 
 The cohort-specific LOSO constant predictor is a useful reference for whether a method improves
 on predicting a training-derived cohort rate without using the current session's labels. It is
@@ -89,14 +95,14 @@ universal lower bound on every possible dynamic estimator.
 \label{sec:ch3_synchronization}
 
 EXP-0 compares three alignment regimes on the same underlying recordings. In the cached-NMF regime,
-the v1 synchronization lag associated with the NMF branch is retained. In the branch-neutral
-regime, one shared raw-NLS-derived lag is used for the competing raw, NMF, and HPSS branches. This
-prevents a different candidate branch from receiving its own selected lag in the head-to-head
-comparison. The lag is still reference-assisted: it comes from the local synchronization workflow
-that aligns radar estimates to the one-hertz reference. ``Branch-neutral'' therefore means shared
-across the candidate processing branches, not independent of the reference or outcome. The
-pure-metadata regime instead applies the header-clock offset without a correlation search; it is a
-clock-only sensitivity analysis, not the primary alignment.
+the \texttt{v1} synchronization lag selected on the NMF branch is retained. In the branch-neutral
+regime, one shared lag $\syncLag$ is estimated upstream from the raw (unseparated) NLS trace and applied identically across the raw, NMF, and HPSS branches:
+\begin{equation}
+  \syncLag = \arg\max_{\tau \in [\tau_{\min},\,\tau_{\max}]}
+  \operatorname{corr}_{\mathcal{W}_s(\tau)}\!\bigl(\hat{f}^{\mathrm{raw\text{-}NLS}}_{s}(t),\,f^{\mathrm{ref}}_{s}(t+\tau)\bigr),
+  \label{eq:ch3_sync_lag}
+\end{equation}
+preventing any separation branch from receiving a branch-specific alignment advantage in head-to-head comparisons while remaining an explicit part of the reference-assisted protocol. The pure-metadata regime instead applies the raw file-header clock offset $\tau_{\mathrm{meta}}$ without correlation search.
 
 On \texttt{pool30\_sync}, the cached-NMF regime gives HPSS $\rmseSess=8.085$ bpm on 6,642 windows. With
 the shared raw-NLS lag, the estimate is 7.817 bpm on 6,640 windows. The LOSO constant baseline is
@@ -117,11 +123,7 @@ as a lag-pull pattern, but the session also has a large I/Q spread ratio (5.96),
 correlation 0.813 (signed $-0.813$), and 2.95\% clipped samples. The result shows strong synchronization and gating sensitivity;
 it does not show that the physical signal is otherwise clean or isolate lag as the sole cause.
 
-The clock-only regime is substantially worse (Table~\ref{tab:ch3_lag_regimes}). On 27 sessions and 6,426 valid windows in
-\texttt{pool30\_sync}, HPSS reaches $\rmseSess=10.428$ bpm, compared with a LOSO constant baseline of
-8.792 bpm. This indicates that the available header timing alone is not sufficient for this local
-comparison. It does not establish that a particular reference-assisted alignment is unbiased;
-all such alignment choices should be described as part of the measurement protocol.
+The clock-only regime degrades substantially (Table~\ref{tab:ch3_lag_regimes}): across all $28$ of the $28$ \texttt{pool30\_sync} sessions, the unsynchronized radar-acquisition laptop and bedside VitaGuard monitor wall clocks differ from the branch-neutral physiological alignment by $\tau_{\mathrm{meta}} - \syncLag \in [+61,\,+864]\,\mathrm{s}$ (at least two full \SI{30}{\second} analysis windows), and Session~\texttt{12.1} loses all valid overlap windows ($S=27$, $6{,}426$ windows), raising HPSS $\rmseSess$ to $10.428\,\mathrm{bpm}$ versus $8.792\,\mathrm{bpm}$ for the LOSO constant predictor. File-header timestamps alone therefore cannot align radar and monitor streams on this archived clinical corpus, motivating explicit reporting of both branch-neutral ($\syncLag$) and clock-only ($\tau_{\mathrm{meta}}$) regimes (extended to Stage~2 models in Appendix~\ref{app:tables}, Table~\ref{tab:app_clock_lag}).
 
 \begin{table}[htbp]
   \centering
@@ -277,13 +279,22 @@ harmonic-quality term that penalizes
 breathing candidates that collide with plausible cardiac harmonics. It is a joint latent-state
 decoder; it should not be interpreted as a validated heart-rate output.
 
-The ablations distinguish two design choices that can otherwise be confounded. Unanchored spectral
-emissions use broad Welch or harmonic-NLS evidence directly. Anchored emissions use a coarse
-autocorrelation estimate to weight harmonic evidence near a local candidate. The latter retains
-the temporal optimizer but gives it a physiologically informed local reference. LOPO variants
-select transition and emission settings on training patients while holding out the test patient.
-The selected parameters are therefore not fitted to that patient's evaluation labels, although
-the decoded path itself still uses the full held-out session and is offline.
+The ablations isolate emission anchoring from sequence continuity. Unanchored spectral emissions score candidate rates directly from broad Welch or two-harmonic PSD sums, whereas anchored harmonic-NLS emissions weight the folded two-harmonic power spectrum around the coarse time-domain autocorrelation frequency $\hat{f}_{\mathrm{coarse},t}$ with anchor bandwidth $\sigma_{\mathrm{anc}}$:
+\begin{equation}
+  S_{\mathrm{anc}}(t, q_k) =
+  \left[\sum_{\ell=1}^{2} P_{\mathrm{clean}}\!\left(t,\,\frac{\ell q_k}{60}\right)\right]
+  \exp\!\left(-\frac{(q_k - 60\hat{f}_{\mathrm{coarse},t})^2}{2\sigma_{\mathrm{anc}}^2}\right),
+  \qquad q_k \in \{18,19,\dots,90\}\,\mathrm{bpm}.
+  \label{eq:ch3_anchored_nls}
+\end{equation}
+Given standardized log-emission scores $\ell_t(q_k)$ (or cardiac-penalized joint scores $\ell^{\mathrm{joint}}_t(q_k,h_m)$ over $h_m \in \{90,92,\dots,210\}\,\mathrm{bpm}$), the 1D and 2D Viterbi dynamic-programming recursions accumulate maximum-score paths via
+\begin{align}
+  V_t(q_k) &= \ell_t(q_k) + \max_{q_j}\!\left[V_{t-1}(q_j) - \frac{(q_k - q_j)^2}{2\sigma_{\mathrm{tr}}^2}\right],
+  \nonumber\\
+  V_t(q_k, h_m) &= \ell^{\mathrm{joint}}_t(q_k, h_m) + \max_{q_j, h_n}\!\bigl[V_{t-1}(q_j, h_n) + \log A_{\mathrm{BR}}(q_k\!\mid\!q_j) + \log A_{\mathrm{HR}}(h_m\!\mid\!h_n)\bigr].
+  \label{eq:ch3_viterbi_recursion}
+\end{align}
+LOPO variants select $(\sigma_{\mathrm{tr}}, \sigma_{\mathrm{anc}})$ on the $10$ training infants per fold while holding out all sessions of the test infant, though Viterbi backtracking over $t = T,\dots,1$ remains an offline whole-session operation.
 
 The anchored harmonic-NLS peak baseline (\texttt{B5a}) reaches 7.701 bpm equal-session RMSE,
 compared with 7.817 bpm for \texttt{A4\_HPSS\_NLS}. This modest difference shows that local
@@ -334,27 +345,23 @@ bpm, with a paired mean difference from \texttt{A4} of $-0.941$ bpm. It wins on 
 aggregates; the patient-level Wilcoxon comparison remains significant after the reported Holm
 correction ($p_{\mathrm{pat,Holm}}=0.0205$). This is internal evidence for the tested
 branch-neutral cohort and reference, not evidence of generalization to an unseen site or bedside
-benefit. \texttt{C6e}, the corresponding NMF variant, has a slightly lower point RMSE of 6.826 bpm, but
-its result also depends on the incompletely specified local NMF solver and is not the primary
-HPSS reconstruction. The ablation ladder (Figure~\ref{fig:ch3_ablation_ladder}) and forensic bridge
-(Figure~\ref{fig:ch3_forensic_bridge}) summarize these transitions, noting that the frozen Stage~0
-plotting script automatically displays the lowest-RMSE LOPO variant (\texttt{C6e}, NMF).
+benefit. \texttt{C6e}, the corresponding NMF variant, reaches a slightly lower point RMSE of 6.826~bpm, but
+depends on the iterative local NMF solver and is retained only as an auxiliary comparison.
+The ablation ladder (Figure~\ref{fig:ch3_ablation_ladder}) and forensic bridge
+(Figure~\ref{fig:ch3_forensic_bridge}) summarize these transitions using the primary deterministic
+HPSS LOPO decoder (\texttt{C6d}, 6.877~bpm).
 
 The LOPO analysis has a further selection boundary. The wide search evaluates a finite grid of
 one- and two-dimensional settings, and \texttt{C6d} selects a boundary-valued configuration in all 11
-folds (none is upper-pinned; all are flagged as a boundary selection). This does not invalidate the
-held-patient comparison, but it means the grid did not locate an interior optimum. The result is
-best read as performance among the prespecified candidates, with transition settings that merit
-further search or regularization.
+folds (none is upper-pinned; all are flagged as a boundary selection). While held-out infant separation remains intact, boundary pinning indicates that the discrete grid did not enclose an interior optimum, motivating continuous differentiable transition parameterization in Chapter~\ref{ch:parsimony_complexity}.
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=0.92\textwidth]{viterbi_repro_ablation_ladder}
-  \caption{Stage~0 ablation ladder. Unanchored sequence decoding degrades the baseline, whereas
-  anchored harmonic evidence recovers lower error on the tested local cohort; panel~(b) reports
-  equal-session $\accTau{10}$, and the rightmost LOPO bar plots the automatically selected
-  lowest-RMSE variant \texttt{C6e} (NMF, 6.826~bpm) rather than the primary HPSS model
-  \texttt{C6d} (6.877~bpm).}
+  \caption{Stage~0 ablation ladder across cohort definitions. Unanchored sequence decoding degrades the baseline, whereas
+  coarse-autocorrelation-anchored harmonic evidence recovers lower error; panel~(b) reports
+  equal-session $\accTau{10}$, and the rightmost bar plots the primary deterministic HPSS LOPO model
+  \texttt{C6d} (6.877~bpm on \texttt{pool30\_sync}).}
   \label{fig:ch3_ablation_ladder}
 \end{figure}
 
@@ -362,8 +369,7 @@ further search or regularization.
   \centering
   \includegraphics[width=0.92\textwidth]{viterbi_repro_forensic_bridge}
   \caption{Forensic bridge on \texttt{retained23} (23 sessions; 6,447 valid 30-second windows on
-  the two-second hop) from the signal-processing baseline to Stage~0 Viterbi variants (plotting
-  auto-selected \texttt{C6e}, NMF). Horizontal reference lines compare against earlier exploratory
+  the two-second hop) from legacy arctangent-demodulation drafts to the audited Stage~0 HPSS Viterbi variants (rightmost bar: deterministic \texttt{C6d}). Horizontal reference lines mark earlier exploratory
   draft benchmarks computed on a denser 12,397-window one-second grid (17.47~bpm naive FFT and
   9.34~bpm proposed).}
   \label{fig:ch3_forensic_bridge}
@@ -426,18 +432,15 @@ apnea detection.
   \includegraphics[width=0.92\textwidth]{viterbi_repro_bland_altman}
   \caption{Session-mean Bland--Altman limits of agreement (LoA) and repeated-measures limits
   (RM-LoA) on \texttt{retained23} and \texttt{pool30\_sync}, comparing audited \texttt{HPSS+NLS}
-  against the auto-selected lowest-RMSE LOPO variant \texttt{C6e} (NMF); correlation alone would not
-  characterize this agreement.}
+  against the primary deterministic LOPO anchored HPSS Viterbi decoder (\texttt{C6d}). Notice the persistent positive bias ($+2.80$~bpm for \texttt{HPSS+NLS} and $+2.41$~bpm for \texttt{C6d} on \texttt{pool30\_sync}) relative to the smoothed \SI{1}{\hertz} monitor channel.}
   \label{fig:ch3_bland_altman}
 \end{figure}
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=0.92\textwidth]{viterbi_repro_tracking_examples}
-  \caption{Example tracking trajectories in Sessions~7.3 and~9.3 comparing \texttt{VitaGuard}
-  reference, Clean Welch, audited \texttt{NMF+NLS}, audited \texttt{HPSS+NLS}, and auto-selected
-  \texttt{C6e} (NMF). These selected sessions illustrate mechanisms and are not a substitute for the
-  cohort-level summaries.}
+  \caption{Example tracking trajectories in Sessions~7.3 and~9.3 comparing the \texttt{VitaGuard}
+  \SI{1}{\hertz} reference, Clean Welch, audited \texttt{NMF+NLS}, audited \texttt{HPSS+NLS}, and deterministic LOPO-wide anchored \texttt{HPSS} Viterbi (\texttt{C6d}).}
   \label{fig:ch3_tracking_examples}
 \end{figure}
 

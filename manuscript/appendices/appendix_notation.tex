@@ -1,17 +1,87 @@
-\chapter{Master Notation Glossary and Code-to-Manuscript Contract}
+\chapter{Nomenclature and Mathematical Symbols}
 \label{app:notation}
 
-{\sloppy
-The authoritative notation table below is loaded verbatim from the immutable contract file
-\texttt{paper\_\allowbreak orchestra\_\allowbreak bundle/\allowbreak raw\_\allowbreak materials/\allowbreak notation\_\allowbreak glossary.tex}
-(sealed under commit \FrozenGitCommit{}) and rendered here under A4~\SI{16.0}{\centi\meter}
-geometry without altering its byte contents.
-\par}
+Table~\ref{tab:master_notation} summarizes the canonical mathematical notation, physical
+definitions, and units or domains used consistently across Chapters~\ref{ch:physics_related_work}--\ref{ch:discussion_conclusion}.
 
 \begingroup
 \singlespacing
-\scriptsize
-\emergencystretch=1.8em
-\let\NOTATIONMACROSONLY\undefined
-\input{../paper_orchestra_bundle/raw_materials/notation_glossary.tex}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.19\textwidth} >{\raggedright\arraybackslash}p{0.56\textwidth} >{\raggedright\arraybackslash}p{0.19\textwidth}@{}}
+\caption{Mathematical Symbols, Definitions, and Physical Units.} \label{tab:master_notation} \\
+\toprule
+\textbf{Symbol} & \textbf{Mathematical Definition} & \textbf{Units / Domain} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Symbol} & \textbf{Mathematical Definition} & \textbf{Units / Domain} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{3}{r}{\textit{Continued on next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+
+\multicolumn{3}{@{}l}{\textbf{1. Continuous-Wave Radar Physics and Quadrature Baseband (Chapter~\ref{ch:physics_related_work})}} \\
+$\carrierFreq, \speedLight, \radarLambda$ & Radar carrier frequency ($24.0$ or $24.2\,\mathrm{GHz}$), speed of light, and wavelength $\radarLambda=\speedLight/\carrierFreq$ & $\mathrm{Hz}$, $\mathrm{m/s}$, $\mathrm{mm}$ \\
+$\fsRadar, \fsRefRaw, \fsRefRate$ & Slow-time radar rate ($16\,\mathrm{Hz}$), EDF impedance waveform rate ($256\,\mathrm{Hz}$), and monitor trend rate ($1\,\mathrm{Hz}$) & $\mathrm{Hz}$ \\
+$\nomRange, \chestDisp$ & Nominal antenna-to-thorax standoff distance and radial chest-wall displacement $\chestDispResp+\chestDispCard+\chestDispRBM$ & $\mathrm{m}$, $\mathrm{mm}$ \\
+$\phaseSig, \phaseZero$ & Round-trip RF phase $\phaseZero + \frac{4\pi}{\radarLambda}\chestDisp$ and static equilibrium phase offset & $\mathrm{rad}$ \\
+$\modIndex, \besselJ{n}{\modIndex}$ & Phase modulation index $4\pi A_r/\radarLambda$ and $n$-th Bessel function of the first kind & $\mathrm{rad}$, $[-1,1]$ \\
+$\iqI, \iqQ, \iqComplex$ & Quadrature baseband channels and raw complex baseband signal $\iqI + j\iqQ$ & $\mathrm{V}$, $\mathbb{C}$ \\
+$\iqDcI, \iqDcQ, \iqGainImb, \iqPhaseSkew$ & Receiver DC offsets, amplitude gain ratio $A_Q/A_I$, and quadrature phase skew & $\mathrm{V}$, $\mathbb{R}_{>0}$, $\mathrm{rad}$ \\
+$\csdSignal, \chestDispEst$ & Per-window mean-centered complex baseband signal and bandpass-filtered complex trace & $\mathbb{C}$ (a.u.) \\
+\addlinespace[4pt]
+
+\multicolumn{3}{@{}l}{\textbf{2. Windowing, FIR Bandpass Filtering, STFT, and Source Separation (Chapters~\ref{ch:physics_related_work}--\ref{ch:parsimony_complexity})}} \\
+$\winSec, \updateSec, \winSamples$ & Sliding analysis window ($30\,\mathrm{s}$), hop interval ($2\,\mathrm{s}$), and window length ($480$ samples) & $\mathrm{s}$, $\mathrm{s}$, $\mathbb{N}$ \\
+$\bandLow, \bandHigh, \firTaps, \kaiserBeta$ & Kaiser FIR passband edges ($0.30$--$3.00\,\mathrm{Hz}$), tap count ($64$), and shape parameter ($6.5$) & $\mathrm{Hz}$, $\mathbb{N}$, $\mathbb{R}_{>0}$ \\
+$H_{\mathrm{FIR}}(f), H_{\mathrm{eff}}(f)$ & Single-pass FIR frequency response and double-\texttt{filtfilt} effective transfer $|H_{\mathrm{FIR}}(f)|^4$ & $\mathbb{C}$, $\mathbb{R}_{\ge 0}$ \\
+$\stftWin, \stftHop, \stftNfft$ & STFT frame length ($48$ samples, $3\,\mathrm{s}$), hop ($16$ samples, $1\,\mathrm{s}$), and FFT length ($256$) & $\mathbb{N}$ \\
+$\stftComplex, \hpssHarm, \hpssPerc$ & Complex STFT coefficient and horizontal (harmonic) / vertical (percussive) median spectrograms & $\mathbb{C}$, $\mathbb{R}_{\ge 0}$ \\
+$\hpssMask, \hpssGamma, \hpssEps$ & Soft Wiener harmonic mask $\hpssHarm^{\hpssGamma}/(\hpssHarm^{\hpssGamma}+\hpssPerc^{\hpssGamma}+\hpssEps)$ with $\hpssGamma=2$, $\hpssEps=10^{-12}$ & $[0,1]$ \\
+$\nmfW, \nmfH, \nmfRank, \hoyerSpar$ & Non-negative matrix factorization dictionary, activations, rank ($11$), and Hoyer sparsity & $\mathbb{R}_{\ge 0}$, $[0,1]$ \\
+\addlinespace[4pt]
+
+\multicolumn{3}{@{}l}{\textbf{3. Harmonic Salience, Differentiable State-Space Tracking, and Foils (Chapters~\ref{ch:forensics_viterbi}--\ref{ch:parsimony_complexity})}} \\
+$\mathbf{g} = (f_1,\dots,f_{N_B})^\top$ & Discrete candidate breathing-rate state grid ($18$ to $90\,\mathrm{bpm}$ at $1\,\mathrm{bpm}$ spacing, $N_B=73$) & $\mathrm{bpm}$ \\
+$\psdFolded, \freqCoarse, \nlsCost$ & Two-sided folded PSD $|X(+f)|^2+|X(-f)|^2$, autocorrelation coarse rate, and harmonic-NLS score & a.u., $\mathrm{Hz}$, a.u. \\
+$\salTensor \in \mathbb{R}^{N_B\times 6}$ & $SO(2)\times\mathbb{R}_{>0}$-invariant log-salience tensor ($1f, 2f, 3f, 0.5f$ clean PSD, coarse anchor, $1f$ raw PSD) & $\mathbb{R}^{73\times 6}$ \\
+$\hmmTheta, \mathbf{w}, (\kappa_1,\kappa_2)$ & Differentiable HMM parameter vector, channel weights, and symmetric $5$-tap frequency-smoothing weights & $\mathbb{R}^{N_p}$ \\
+$\ell_t(q), e_t(q)$ & Shift-equivariant emission log-potential at window $t$ and max-shifted likelihood $\exp(\ell_t(q)-\max_{q'}\ell_t(q'))$ & $\mathbb{R}$, $(0,1]$ \\
+$\transMat, \sigma_{\mathrm{slow}}, \sigma_{\mathrm{jump}}, \pi_{\mathrm{jump}}$ & Row-stochastic $2$-Gaussian transition matrix, slow/jump step scales, and jump mixture weight & $[0,1]^{N_B\times N_B}$, $\mathrm{bpm}$, $(0,1)$ \\
+$\pmb{\alpha}_t, \pmb{\beta}_t, \pmb{\gamma}_t$ & Normalized causal forward posterior, scaled backward message, and offline smoothed state posterior & $\Delta^{N_B-1}$ \\
+$\brEst, \brRef$ & Estimated respiratory rate (e.g., $\pmb{\alpha}_t^\top\mathbf{g}$) and reference respiratory rate ($1\,\mathrm{Hz}$ or trigger) & $\mathrm{bpm}$ \\
+\addlinespace[4pt]
+
+\multicolumn{3}{@{}l}{\textbf{4. Selective Uncertainty, Quiet-Pause Safety, and OOD Detection (Chapter~\ref{ch:uncertainty_conformal})}} \\
+$u_1, u_2$ & Normalized causal posterior Shannon entropy and uniform-grid-normalized posterior standard deviation & $[0,1]$ \\
+$u_3, u_4, u_5$ & Normalized clean/raw fundamental spectral entropies and non-overlapping harmonic deficit $1-\hqiScore_t$ & $[0,1]$ \\
+$h_{\mathrm{mix},t}, \tau_{\mathrm{ood}}, b_{\mathrm{ood},t}$ & Causal $4$-window ($6\,\mathrm{s}$) mixture spectral entropy, cutoff ($0.90$), and clipped OOD tail barrier & $[0,1]$ \\
+$u_{6a}, u_{6b}, u_{6c}$ & Additive, equal-exponent geometric, and $5$-parameter LOPO-calibrated composite uncertainty scores & $[0,1]$ \\
+$\covLevel, \selRisk, \aurcMetric$ & Retained coverage fraction, selective RMSE risk at coverage $\covLevel$, and area under risk--coverage curve & $[0.5,1]$, $\mathrm{bpm}$ \\
+$\eaurcMetric_{\mathrm{rand}},$ $\augrcMetric$ & Excess AURC vs.\ random abstention ($\aurcMetric_{[0.5,1]}-R(1)$, negative favors proxy) and generalized risk area & $\mathrm{bpm}$ \\
+$\mathrm{RR}_{\mathrm{pause}}(\covLevel)$ & Ratio of abstention rate in $>5\,\mathrm{s}$ pause windows to abstention rate in regular ($\le 5\,\mathrm{s}$) windows & $\mathbb{R}_{\ge 0}$ \\
+\addlinespace[4pt]
+
+\multicolumn{3}{@{}l}{\textbf{5. Synchronization, Clustered Evaluation, and Conformal Intervals (Chapters~\ref{ch:forensics_viterbi}--\ref{ch:external_transfer})}} \\
+$K, \sessCount, \winSetSess$ & Number of infants ($K=11$), sessions ($\sessCount=28$), and valid window index set of session $s$ & $\mathbb{N}$ \\
+$\syncLag, \winErr$ & Shared raw-NLS synchronization lag of session $s$ and signed window error $\hat{f}_{b,s,w}-f^{\mathrm{ref}}_{s,w}$ & $\mathrm{s}$, $\mathrm{bpm}$ \\
+$\rmseSession{s}, \rmseSess,$ $\rmsePat, \rmsePool$ & Per-session RMSE, equal-session mean, equal-infant mean, and window-pooled RMSE & $\mathrm{bpm}$ \\
+$\accTau{\delta}, \rWithin,$ $\tostMargin$ & Strict $|e_{s,w}|<\delta\,\mathrm{bpm}$ accuracy, repeated-measures ANCOVA correlation, and TOST margin ($0.50\,\mathrm{bpm}$) & $\%$, $[-1,1]$, $\mathrm{bpm}$ \\
+$K_{\mathrm{cal}}, \alpha, i_\alpha$ & Calibration infant count ($10$ in LOPO), miscoverage target, and order-statistic rank $\lceil(K_{\mathrm{cal}}+1)(1-\alpha)\rceil$ & $\mathbb{N}$, $(0,1)$, $\mathbb{N}$ \\
+$\hat{q}_{\alpha}^{\mathrm{C4}}, \hat{q}_{\alpha}^{\mathrm{C5}}, \tilde{\sigma}_t$ & Patient-level homoscedastic and posterior-SD-normalized conformal quantiles, with $\tilde{\sigma}_t=\max(\sigma_{\mathrm{post},t},1\,\mathrm{bpm})$ & $\mathrm{bpm}$, a.u., $\mathrm{bpm}$ \\
+\addlinespace[4pt]
+
+\multicolumn{3}{@{}l}{\textbf{6. Stage~5v2 RBM Separation, Frame Excision, Dead-Zone Coasting, and Triage (Chapter~\ref{ch:rbm_mitigation})}} \\
+$U_s[k,m]$, $\pmb{\psi}$ & Scale-$s$ log harmonic-to-percussive margin ($s\in\{1,2,3\}$) and $5$-param mask vector $(\gamma_1,\gamma_2,\gamma_3,\beta_M,\kappa_{\mathrm{frm}})$ & $\mathbb{R}$, $\mathbb{R}^{5}$ \\
+$M_{\pmb{\psi}}[k,m]$, $\mathbf{L}_{g,\pm}$ & Differentiable multi-scale soft HPSS mask and precomputed $\mathbb{C}$-linear synthesis-filter-PSD operator & $[0,1]$, $\mathbb{C}^{K_{\mathrm{grid}}\times 2464}$ \\
+$\omega[n]$, $w_{\mathrm{frm}}[m]$ & Wrapped quadrature phase velocity ($\mathrm{arg}(z_n\bar{z}_{n-1})$) and frame-Doppler soft excision weight & $[-\pi,\pi]$, $(0,1]$ \\
+$\lambda_{\mathrm{hf}}, \tau_{\mathrm{hf}}, \rho_{\mathrm{ag}}, \delta_{\mathrm{ag}}$ & Frame-Doppler excision params (\texttt{M1b}) and causal \SI{12}{\second}/\SI{30}{\second} agile blend params (\texttt{M7}) & $\mathbb{R}_{\ge 0}$, $[0,1]$ \\
+$r_P(t)$, $\tilde{r}_P[m]$, $r_{\mathrm{hf}}(t)$ & Window/frame $(7,21)$ percussive energy ratios and pre-bandpass $[3.0,7.5]\,\mathrm{Hz}$ Doppler splatter fraction & $[0,1]$ \\
+$\eta_{\mathrm{RBM}}, g_t, g_t^{\mathrm{DZ}}$ & Unthresholded percussive coasting gate (\texttt{M5}/\texttt{M6}) and dead-zone Doppler gate ($\eta_{\mathrm{dop}},\tau_{\mathrm{dop}},\eta_p$) & $\mathbb{R}_{\ge 0}$, $(0,1]$ \\
+$\alpha_{\mathrm{SAR}}$, $b_{\mathrm{motion}}$, $u_{\mathrm{decoupled}}$ & RF-phase perturbation depth, causal $r_P r_{\mathrm{hf}}$ Doppler motion barrier, and decoupled pause-safe triage score & $\mathrm{rad}$, $[0,1]$, $[0,1]$ \\
+\end{longtable}
 \endgroup

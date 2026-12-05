@@ -29,11 +29,13 @@ import time
 from typing import Any
 
 import numpy as np
+import pyedflib
 from scipy import stats
 
 from paper_workspace.src import config as C
-from paper_workspace.src.data_loader import load_radar
+from paper_workspace.src.data_loader import MEASURE_TO_REF, load_radar
 from paper_workspace.src.demod import csd
+from paper_workspace.src.evaluation import window_ref_and_gating
 from paper_workspace.src.filtering import autocorr_coarse, bandpass
 from paper_workspace.src.hpss import mitigate_hpss
 from paper_workspace.src.provenance import expected_provenance
@@ -428,10 +430,19 @@ def _fit_eval_fold_worker(task: dict[str, Any]) -> dict[str, Any]:
     tr3_h0 = [(phi_h0[m], ref_map[m][0], ref_map[m][1]) for m in tr3_ms]
     va3_h0 = [(phi_h0[m], ref_map[m][0], ref_map[m][1]) for m in va3_ms]
 
-    # Fit Rung 2 equivariant models (all <= 43 params, zero offset) via exact batched BLAS BPTT (`maxiter=200`)
+    # Fit Rung 2 equivariant models (8-43 params + 204-param Freq-CNN capacity control on pool30_sync, zero offset) via exact batched BLAS BPTT
     r2e = DB.fit_diff_hmm_batched(D.DifferentiableSymmetricHMM(mode="linear_filtersafe", decoder="causal_forward", reg_l2=5e-3), tr_h0, maxiter=200)
     r2a = DB.fit_diff_hmm_batched(D.DifferentiableSymmetricHMM(mode="linear", decoder="causal_forward", reg_l2=5e-3), tr_h0, maxiter=200)
     r2b = DB.fit_diff_hmm_batched(D.DifferentiableSymmetricHMM(mode="mlp", decoder="causal_forward", reg_l2=5e-3, seed=IO.RANDOM_SEED + patient_id), tr_h0, maxiter=200)
+    r2g = (
+        DB.fit_diff_hmm_batched(
+            D.DifferentiableSymmetricHMM(mode="freq_cnn_filtersafe", decoder="causal_forward", reg_l2=5e-3, seed=IO.RANDOM_SEED + patient_id),
+            tr_h0,
+            maxiter=120,
+        )
+        if run_extra
+        else None
+    )
     r2f = DB.fit_diff_hmm_batched(D.DifferentiableSymmetricHMM(mode="linear_filtersafe", decoder="offline_fb", reg_l2=5e-3), tr_h0, maxiter=200)
     r2c = DB.fit_diff_hmm_batched(D.DifferentiableSymmetricHMM(mode="linear", decoder="offline_fb", reg_l2=5e-3), tr_h0, maxiter=200)
     r2d = DB.fit_diff_hmm_batched(D.DifferentiableSymmetricHMM(mode="linear", decoder="causal_forward", reg_l2=5e-3), tr_h5, maxiter=200)
@@ -460,10 +471,12 @@ def _fit_eval_fold_worker(task: dict[str, Any]) -> dict[str, Any]:
     )
 
     test_preds: dict[str, dict[str, np.ndarray]] = {k: {} for k in MODEL_ORDER if k.startswith(("R2", "R3"))}
+    test_preds["R2g_Causal_FreqCNN_HMM204"] = {}
     test_unc: dict[str, dict[str, dict[str, np.ndarray]]] = {
         "R2e_Causal_DiffHMM_FilterSafe8": {},
         "R2a_Causal_DiffHMM_Linear11": {},
         "R2b_Causal_DiffHMM_MLP43": {},
+        "R2g_Causal_FreqCNN_HMM204": {},
         "R2d_E2E_Causal_H5_DiffHMM_Linear11": {},
     }
 
@@ -489,6 +502,10 @@ def _fit_eval_fold_worker(task: dict[str, Any]) -> dict[str, Any]:
         test_unc["R2a_Causal_DiffHMM_Linear11"][m] = {"post_entropy": pr2a["post_entropy"], "post_sd_bpm": pr2a["post_sd_bpm"]}
         test_unc["R2b_Causal_DiffHMM_MLP43"][m] = {"post_entropy": pr2b["post_entropy"], "post_sd_bpm": pr2b["post_sd_bpm"]}
         test_unc["R2d_E2E_Causal_H5_DiffHMM_Linear11"][m] = {"post_entropy": pr2d["post_entropy"], "post_sd_bpm": pr2d["post_sd_bpm"]}
+        if r2g is not None:
+            pr2g = r2g.predict_session(phi_h0[m])
+            test_preds["R2g_Causal_FreqCNN_HMM204"][m] = pr2g["est_mmse"]
+            test_unc["R2g_Causal_FreqCNN_HMM204"][m] = {"post_entropy": pr2g["post_entropy"], "post_sd_bpm": pr2g["post_sd_bpm"]}
 
     out: dict[str, Any] = {
         "patient_id": patient_id,
@@ -499,15 +516,18 @@ def _fit_eval_fold_worker(task: dict[str, Any]) -> dict[str, Any]:
         "r2e_theta": r2e.theta.tolist(),
         "r2a_theta": r2a.theta.tolist(),
         "r2b_theta": r2b.theta.tolist(),
+        "r2g_theta": r2g.theta.tolist() if r2g is not None else None,
         "r2e_interp": r2e.interpretable_params(),
         "r2a_interp": r2a.interpretable_params(),
         "r2b_interp": r2b.interpretable_params(),
+        "r2g_interp": r2g.interpretable_params() if r2g is not None else None,
         "r2f_interp": r2f.interpretable_params(),
         "r2c_interp": r2c.interpretable_params(),
         "r2d_interp": r2d.interpretable_params(),
         "r2e_nit": r2e.train_history_["nit"],
         "r2a_nit": r2a.train_history_["nit"],
         "r2b_nit": r2b.train_history_["nit"],
+        "r2g_nit": r2g.train_history_["nit"] if r2g is not None else 0,
         "r2f_nit": r2f.train_history_["nit"],
         "r2c_nit": r2c.train_history_["nit"],
         "r2d_nit": r2d.train_history_["nit"],
@@ -515,6 +535,7 @@ def _fit_eval_fold_worker(task: dict[str, Any]) -> dict[str, Any]:
             "r2e": bool(r2e.train_history_["success"]),
             "r2a": bool(r2a.train_history_["success"]),
             "r2b": bool(r2b.train_history_["success"]),
+            "r2g": bool(r2g.train_history_["success"]) if r2g is not None else False,
             "r2f": bool(r2f.train_history_["success"]),
             "r2c": bool(r2c.train_history_["success"]),
             "r2d": bool(r2d.train_history_["success"]),
@@ -559,6 +580,7 @@ def _fit_eval_fold_worker(task: dict[str, Any]) -> dict[str, Any]:
                 "R2e_Causal_DiffHMM_FilterSafe8": r2e.predict_session(ph0_s)["est_mmse"],
                 "R2a_Causal_DiffHMM_Linear11": r2a.predict_session(ph0_s)["est_mmse"],
                 "R2b_Causal_DiffHMM_MLP43": r2b.predict_session(ph0_s)["est_mmse"],
+                "R2g_Causal_FreqCNN_HMM204": r2g.predict_session(ph0_s)["est_mmse"],
                 "R2d_E2E_Causal_H5_DiffHMM_Linear11": r2d.predict_session(ph5_s)["est_mmse"],
                 "R3c_Ridge_Spectral_439": np.clip(
                     ridge_res["model"].predict((D.flatten_salience_tensor(ph0_s) - ridge_res["mean"]) / ridge_res["scale"]), 12.0, 120.0
@@ -944,13 +966,17 @@ def main() -> None:
     stage1_decoded_cache = _precompute_stage1_decoded(union_coh_sessions)
 
     cohort_results: dict[str, Any] = {}
+    r2g_cohort_results: dict[str, Any] = {}
     p30_preds_all: dict[str, dict[str, np.ndarray]] = {}
+    p30_r2g_preds: dict[str, np.ndarray] = {}
     p30_unc_all: dict[str, dict[str, dict[str, np.ndarray]]] = {}
+    p30_r2g_unc: dict[str, dict[str, np.ndarray]] = {}
     p30_synth_folds: list[dict[str, dict[str, np.ndarray]]] = []
     p30_surr_by_sess: dict[str, dict[int, dict[str, np.ndarray]]] = {}
     p30_r2e_thetas: list[np.ndarray] = []
     p30_r2a_thetas: list[np.ndarray] = []
     p30_r2b_thetas: list[np.ndarray] = []
+    p30_r2g_thetas: list[np.ndarray] = []
     p30_r2e_interps: list[dict[str, float]] = []
     p30_r2a_interps: list[dict[str, float]] = []
     p30_r2d_interps: list[dict[str, float]] = []
@@ -989,25 +1015,36 @@ def main() -> None:
             f_outs = [_fit_eval_fold_worker(t) for t in fold_tasks]
 
         preds_coh: dict[str, dict[str, np.ndarray]] = {k: dict(r1_out[k]) if k in r1_out else {} for k in MODEL_ORDER}
+        r2g_preds_coh: dict[str, np.ndarray] = {}
         unc_coh: dict[str, dict[str, dict[str, np.ndarray]]] = {
             "R2e_Causal_DiffHMM_FilterSafe8": {},
             "R2a_Causal_DiffHMM_Linear11": {},
             "R2b_Causal_DiffHMM_MLP43": {},
             "R2d_E2E_Causal_H5_DiffHMM_Linear11": {},
         }
+        r2g_unc_coh: dict[str, dict[str, np.ndarray]] = {}
         for fo in f_outs:
             for k, m_dict in fo["test_preds"].items():
-                preds_coh[k].update(m_dict)
+                if k == "R2g_Causal_FreqCNN_HMM204":
+                    r2g_preds_coh.update(m_dict)
+                elif k in preds_coh:
+                    preds_coh[k].update(m_dict)
             for k, u_dict in fo["test_unc"].items():
-                unc_coh[k].update(u_dict)
+                if k == "R2g_Causal_FreqCNN_HMM204":
+                    r2g_unc_coh.update(u_dict)
+                elif k in unc_coh:
+                    unc_coh[k].update(u_dict)
 
         if coh == "pool30_sync":
             p30_preds_all = preds_coh
+            p30_r2g_preds = r2g_preds_coh
             p30_unc_all = unc_coh
+            p30_r2g_unc = r2g_unc_coh
             for fo in f_outs:
                 p30_r2e_thetas.append(np.asarray(fo["r2e_theta"], dtype=np.float64))
                 p30_r2a_thetas.append(np.asarray(fo["r2a_theta"], dtype=np.float64))
                 p30_r2b_thetas.append(np.asarray(fo["r2b_theta"], dtype=np.float64))
+                p30_r2g_thetas.append(np.asarray(fo["r2g_theta"], dtype=np.float64))
                 p30_r2e_interps.append(fo["r2e_interp"])
                 p30_r2a_interps.append(fo["r2a_interp"])
                 p30_r2d_interps.append(fo["r2d_interp"])
@@ -1018,6 +1055,7 @@ def main() -> None:
                     "r2e_nit": fo["r2e_nit"],
                     "r2a_nit": fo["r2a_nit"],
                     "r2b_nit": fo["r2b_nit"],
+                    "r2g_nit": fo["r2g_nit"],
                     "r2f_nit": fo["r2f_nit"],
                     "r2c_nit": fo["r2c_nit"],
                     "r2d_nit": fo["r2d_nit"],
@@ -1025,6 +1063,7 @@ def main() -> None:
                     "r2e_interp": fo["r2e_interp"],
                     "r2a_interp": fo["r2a_interp"],
                     "r2b_interp": fo["r2b_interp"],
+                    "r2g_interp": fo["r2g_interp"],
                     "r2f_interp": fo["r2f_interp"],
                     "r2c_interp": fo["r2c_interp"],
                     "r2d_interp": fo["r2d_interp"],
@@ -1038,6 +1077,7 @@ def main() -> None:
                     p30_surr_by_sess.update(fo["surr_fold"])
 
         coh_block: dict[str, Any] = {}
+        r2g_coh_block: dict[str, Any] = {}
         ref_pairs = (
             (
                 ("br_1hz_30s", ref_1hz_map),
@@ -1076,9 +1116,19 @@ def main() -> None:
                 "paired_vs_const_loso": paired_const,
             }
             if coh == "pool30_sync":
+                r2g_agg, r2g_ps = E1._aggregate_method(slist, r2g_preds_coh, rmap)
+                r2g_coh_block[ref_lbl] = {
+                    "metrics": r2g_agg,
+                    "paired_vs_R0": E1._paired_comparison(slist, r2g_ps, m_ps["R0_HPSS_NLS_Locked"]),
+                    "paired_vs_R1a": E1._paired_comparison(slist, r2g_ps, m_ps["R1a_Online_Forward_MMSE_0s"]),
+                    "paired_vs_R2e": E1._paired_comparison(slist, r2g_ps, m_ps["R2e_Causal_DiffHMM_FilterSafe8"]),
+                    "paired_vs_R3c": E1._paired_comparison(slist, r2g_ps, m_ps["R3c_Ridge_Spectral_439"]),
+                }
                 coh_block[ref_lbl]["_per_sess"] = m_ps  # strip later for JSON cleanliness
 
         cohort_results[coh] = coh_block
+        if coh == "pool30_sync":
+            r2g_cohort_results[coh] = r2g_coh_block
 
     stage1_parity_max_diff = _verify_stage1_parity(cohort_results)
     print(f"[EXP-2] Verified exact Stage 1.1 parity across 3 cohorts x 2 refs x 4 anchors (max diff={stage1_parity_max_diff:.2e}).")
@@ -1216,13 +1266,13 @@ def main() -> None:
 
     r2_convergence_summary = {
         mk: {
-            "maxiter": 200,
+            "maxiter": (120 if mk == "r2g" else 200),
             "n_converged": int(sum(1 for row in p30_fold_logs if row["r2_success"][mk])),
-            "n_at_maxiter": int(sum(1 for row in p30_fold_logs if int(row[f"{mk}_nit"]) >= 200)),
+            "n_at_maxiter": int(sum(1 for row in p30_fold_logs if int(row[f"{mk}_nit"]) >= (120 if mk == "r2g" else 200))),
             "median_nit": float(np.median([int(row[f"{mk}_nit"]) for row in p30_fold_logs])),
             "max_nit": int(max(int(row[f"{mk}_nit"]) for row in p30_fold_logs)),
         }
-        for mk in ("r2e", "r2a", "r2b", "r2f", "r2c", "r2d")
+        for mk in ("r2e", "r2a", "r2b", "r2g", "r2f", "r2c", "r2d")
     }
 
     # Summarize synthetic out-of-range frequency sweep & real-waveform 36 -> 46 bpm shift probe (11 folds)
@@ -1232,6 +1282,7 @@ def main() -> None:
         "R2e_Causal_DiffHMM_FilterSafe8",
         "R2a_Causal_DiffHMM_Linear11",
         "R2b_Causal_DiffHMM_MLP43",
+        "R2g_Causal_FreqCNN_HMM204",
         "R2d_E2E_Causal_H5_DiffHMM_Linear11",
         "R3c_Ridge_Spectral_439",
         "R3b_Spectral_MLP_15k",
@@ -1367,6 +1418,155 @@ def main() -> None:
     controls = _run_stage2_invariance_causality_shift(
         p30_r2e_thetas, p30_r2a_thetas, p30_r2b_thetas, lags_map, p30_r3_shift_folds, radar_shift_summary
     )
+    mean_th_g = np.mean(np.asarray(p30_r2g_thetas, dtype=np.float64), axis=0)
+    controls["r2g_mean_theta"] = mean_th_g.tolist()
+
+    # Exact KKT boundary audit, equal-patient RMSE, LOPO affine MMSE shrinkage & pure_metadata_clock_lag sensitivity
+    tr_full_h0 = [(_load_salience_session(m)[0], ref_1hz_map[m][0], ref_1hz_map[m][1]) for m in p30_list]
+    r2e_full_fit = DB.fit_diff_hmm_batched(D.DifferentiableSymmetricHMM(mode="linear_filtersafe", decoder="causal_forward", reg_l2=5e-3), tr_full_h0, maxiter=200)
+    _, g_tot_r2e = r2e_full_fit.loss_and_grad(r2e_full_fit.theta, tr_full_h0)
+    r2e_noreg = D.DifferentiableSymmetricHMM(mode="linear_filtersafe", decoder="causal_forward", reg_l2=0.0)
+    _, g_dat_r2e = r2e_noreg.loss_and_grad(r2e_full_fit.theta, tr_full_h0)
+    param_names_r2e = ("w1_p1_clean", "w5_anchor", "w6_p1_raw", "k1_tap1", "k2_tap2", "log_sigma_slow", "log_sigma_jump", "logit_pi_jump")
+    r2e_kkt_rows: dict[str, Any] = {}
+    for idx_p, pname in enumerate(param_names_r2e):
+        lb, ub = r2e_full_fit.bounds[idx_p]
+        val_f = float(r2e_full_fit.theta[idx_p])
+        n_pin_lo = sum(1 for th_f in p30_r2e_thetas if abs(float(th_f[idx_p]) - lb) <= 1e-5)
+        n_pin_hi = sum(1 for th_f in p30_r2e_thetas if abs(float(th_f[idx_p]) - ub) <= 1e-5)
+        r2e_kkt_rows[pname] = {
+            "bounds": [float(lb), float(ub)],
+            "lopo_mean": float(np.mean([float(th_f[idx_p]) for th_f in p30_r2e_thetas])),
+            "lopo_sd": float(np.std([float(th_f[idx_p]) for th_f in p30_r2e_thetas], ddof=1)),
+            "full_k11_value": val_f,
+            "grad_data": float(g_dat_r2e[idx_p]),
+            "grad_total": float(g_tot_r2e[idx_p]),
+            "n_lopo_folds_pinned_lower": int(n_pin_lo),
+            "n_lopo_folds_pinned_upper": int(n_pin_hi),
+            "pinned_lower_full_k11": bool(abs(val_f - lb) <= 1e-5),
+        }
+
+    # Out-of-sample LOPO equal-session WLS affine calibration of R2e (proving bias + MMSE shrinkage)
+    r2e_aff_preds: dict[str, np.ndarray] = {}
+    aff_slopes, aff_intercepts = [], []
+    for fold in IO.iter_lopo_folds("pool30_sync"):
+        tr_ms_a = [m for m in fold.train_sessions if m in p30_list]
+        te_ms_a = [m for m in fold.test_sessions if m in p30_list]
+        xs_a, ys_a, ws_a = [], [], []
+        for m in tr_ms_a:
+            rf_a, vv_a = ref_1hz_map[m]
+            pr_a = p30_preds_all["R2e_Causal_DiffHMM_FilterSafe8"][m][vv_a]
+            xs_a.append(pr_a)
+            ys_a.append(rf_a[vv_a])
+            ws_a.append(np.full(pr_a.size, 1.0 / max(1, pr_a.size), dtype=np.float64))
+        xa = np.concatenate(xs_a)
+        ya = np.concatenate(ys_a)
+        wa = np.concatenate(ws_a)
+        wa /= np.sum(wa)
+        mx = float(np.sum(wa * xa))
+        my = float(np.sum(wa * ya))
+        slope_k = float(np.sum(wa * (xa - mx) * (ya - my)) / max(1e-12, float(np.sum(wa * (xa - mx) ** 2))))
+        inter_k = my - slope_k * mx
+        aff_slopes.append(slope_k)
+        aff_intercepts.append(inter_k)
+        for m in te_ms_a:
+            r2e_aff_preds[m] = slope_k * p30_preds_all["R2e_Causal_DiffHMM_FilterSafe8"][m] + inter_k
+    aff_1hz, _ = E1._aggregate_method(p30_list, r2e_aff_preds, ref_1hz_map)
+    aff_tla, _ = E1._aggregate_method(p30_list, r2e_aff_preds, ref_trig_lag_aligned_map)
+
+    # Equal-infant RMSE_pat across pool30_sync (Infant 2 = 42 win vs Infant 7 = 1088 win)
+    pats_p30 = sorted({IO.patient_id_of(m) for m in p30_list})
+    rmse_pat_1hz: dict[str, float] = {}
+    for km_p, pmap_p in [(k, p30_preds_all[k]) for k in MODEL_ORDER] + [("R2g_Causal_FreqCNN_HMM204", p30_r2g_preds)]:
+        pat_rmses = []
+        for pid in pats_p30:
+            errs_p = np.concatenate([
+                pmap_p[m][ref_1hz_map[m][1]] - ref_1hz_map[m][0][ref_1hz_map[m][1]]
+                for m in p30_list if IO.patient_id_of(m) == pid
+            ])
+            pat_rmses.append(float(np.sqrt(np.mean(errs_p ** 2))))
+        rmse_pat_1hz[km_p] = float(np.mean(pat_rmses))
+
+    # Pure metadata clock-lag sensitivity on Stage 2 predictions (fulfilling analysis_plan_v3_ai.md §3.2)
+    ref_clock_map: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    clock_lag_diffs_s: dict[str, int] = {}
+    for m in p30_list:
+        phi0_c, _ = _load_salience_session(m)
+        centers_c = np.arange(phi0_c.shape[0], dtype=float) * C.UPDATE_S + C.WIN_S / 2.0
+        edf_c = EDFX.load_edf_recording(m)
+        clag = int(lags_map[m]["pure_metadata_lag_s"])
+        nlag = int(lags_map[m]["neutral_raw_nls_lag_s"])
+        clock_lag_diffs_s[m] = int(clag - nlag)
+        ext_c = EDFX.extract_window_references(edf_c, centers_c, lag_s=clag)
+        vc = np.asarray(ext_c["valid_vwin"], dtype=bool) & np.isfinite(ext_c["br_1hz_30s"])
+        ref_clock_map[m] = (np.asarray(ext_c["br_1hz_30s"], dtype=np.float64), vc)
+    clock_valid_sessions = [m for m in p30_list if np.any(ref_clock_map[m][1])]
+    clock_const, _ = E1._constant_baselines(clock_valid_sessions, ref_clock_map)
+    clock_methods: dict[str, Any] = {}
+    for km_c, pmap_c in [
+        ("R0_HPSS_NLS_Locked", p30_preds_all["R0_HPSS_NLS_Locked"]),
+        ("R1a_Online_Forward_MMSE_0s", p30_preds_all["R1a_Online_Forward_MMSE_0s"]),
+        ("R2e_Causal_DiffHMM_FilterSafe8", p30_preds_all["R2e_Causal_DiffHMM_FilterSafe8"]),
+        ("R2g_Causal_FreqCNN_HMM204", p30_r2g_preds),
+        ("R3c_Ridge_Spectral_439", p30_preds_all["R3c_Ridge_Spectral_439"]),
+        ("R3b_Spectral_MLP_15k", p30_preds_all["R3b_Spectral_MLP_15k"]),
+        ("R3a_Causal_TCN_16k", p30_preds_all["R3a_Causal_TCN_16k"]),
+    ]:
+        ag_c, _ = E1._aggregate_method(clock_valid_sessions, pmap_c, ref_clock_map)
+        clock_methods[km_c] = {
+            "rmse_sess": float(ag_c["rmse_sess"]),
+            "rmse_pool": float(ag_c["rmse_pool"]),
+            "r_within_rmcorr": float(ag_c["r_within_rmcorr"]),
+        }
+
+    r2g_sd_1hz = float(np.mean([
+        float(np.std(p30_r2g_preds[m][ref_1hz_map[m][1]]) / np.std(ref_1hz_map[m][0][ref_1hz_map[m][1]]))
+        for m in p30_list
+    ]))
+    r2g_sd_tla = float(np.mean([
+        float(np.std(p30_r2g_preds[m][ref_trig_lag_aligned_map[m][1]]) / np.std(ref_trig_lag_aligned_map[m][0][ref_trig_lag_aligned_map[m][1]]))
+        for m in p30_list
+    ]))
+    equivariant_capacity_control_r2g = {
+        "model_name": "R2g_Causal_FreqCNN_HMM204",
+        "meta": {
+            "rung": 2,
+            "n_params": 204,
+            "architecture": "7-tap parity-symmetric frequency Conv1D (12->14 tanh + linear W2) + residual FilterSafe-3 + 5-tap edge conv + 2-Gaussian HMM",
+            "block_lookahead_s": 0.0,
+            "stft_lookahead_s": 3.0,
+            "shift_equivariant": True,
+            "o2_invariant": True,
+        },
+        "pred_sd_ratio_1hz_pool30": r2g_sd_1hz,
+        "pred_sd_ratio_trig_lag_aligned_pool30": r2g_sd_tla,
+        "cohorts": r2g_cohort_results,
+        "synthetic_frequency_sweep_pool30": {cn: synth_summary[cn]["R2g_Causal_FreqCNN_HMM204"] for cn in synth_sweep_cases},
+        "radar_waveform_shift_probe_36_to_46_bpm": radar_shift_summary["R2g_Causal_FreqCNN_HMM204"],
+        "lopo_convergence": r2_convergence_summary["r2g"],
+    }
+    kkt_and_shrinkage_diagnostics = {
+        "r2e_kkt_boundary_audit": r2e_kkt_rows,
+        "r2e_lopo_affine_mmse_calibration": {
+            "slope_lopo_mean": float(np.mean(aff_slopes)),
+            "slope_lopo_sd": float(np.std(aff_slopes, ddof=1)),
+            "intercept_lopo_mean_bpm": float(np.mean(aff_intercepts)),
+            "rmse_sess_1hz_raw_r2e": float(m1_p30["R2e_Causal_DiffHMM_FilterSafe8"]["rmse_sess"]),
+            "rmse_sess_1hz_affine_r2e": float(aff_1hz["rmse_sess"]),
+            "rmse_sess_1hz_r3c_ridge": float(m1_p30["R3c_Ridge_Spectral_439"]["rmse_sess"]),
+            "rmse_sess_trig_lag_aligned_raw_r2e": float(mta_p30["R2e_Causal_DiffHMM_FilterSafe8"]["rmse_sess"]),
+            "rmse_sess_trig_lag_aligned_affine_r2e": float(aff_tla["rmse_sess"]),
+        },
+        "equal_infant_rmse_pat_1hz_pool30": rmse_pat_1hz,
+        "pure_metadata_clock_lag_sensitivity_pool30": {
+            "n_sessions_valid": len(clock_valid_sessions),
+            "dropped_zero_valid_sessions": [m for m in p30_list if m not in clock_valid_sessions],
+            "n_sessions_abs_diff_ge_30s": int(sum(1 for v in clock_lag_diffs_s.values() if abs(v) >= 30)),
+            "clock_minus_neutral_lag_s_by_session": clock_lag_diffs_s,
+            "const_loso_rmse_sess": float(clock_const["const_loso"]),
+            "methods": clock_methods,
+        },
+    }
 
     # Save reusable pool30_sync prediction, uncertainty & synthetic sweep archive
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -1377,6 +1577,10 @@ def main() -> None:
     for k in MODEL_ORDER:
         for m in p30_list:
             archive_dict[f"pred__{k}__{m}"] = np.asarray(p30_preds_all[k][m], dtype=np.float64)
+    for m in p30_list:
+        archive_dict[f"pred__R2g_Causal_FreqCNN_HMM204__{m}"] = np.asarray(p30_r2g_preds[m], dtype=np.float64)
+        archive_dict[f"unc_ent__R2g_Causal_FreqCNN_HMM204__{m}"] = np.asarray(p30_r2g_unc[m]["post_entropy"], dtype=np.float64)
+        archive_dict[f"unc_sd__R2g_Causal_FreqCNN_HMM204__{m}"] = np.asarray(p30_r2g_unc[m]["post_sd_bpm"], dtype=np.float64)
     for km in (
         "R2e_Causal_DiffHMM_FilterSafe8",
         "R2a_Causal_DiffHMM_Linear11",
@@ -1437,6 +1641,8 @@ def main() -> None:
         "synthetic_frequency_sweep_pool30": synth_summary,
         "phase_scrambled_surrogates_pool30": surr_summary,
         "wp4_causal_uncertainty_preview": wp4_r2_preview,
+        "equivariant_capacity_control_r2g": equivariant_capacity_control_r2g,
+        "kkt_and_shrinkage_diagnostics": kkt_and_shrinkage_diagnostics,
         "verification_controls": controls,
     }
     json.dumps(payload, allow_nan=False)

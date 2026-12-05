@@ -1,0 +1,403 @@
+\chapter[Random Body Movement Mitigation via HPSS and Coasting]{Random Body Movement Mitigation via Differentiable HPSS, Frame-Doppler Excision, and Dead-Zone Coasting}
+\label{ch:rbm_mitigation}
+
+{\emergencystretch=2.5em
+Chapter~\ref{ch:external_transfer} demonstrated near-unit physical calibration (\SI{0.0197}{\bpm}) for \texttt{FilterSafe-8} on stationary \SI{24.2}{\giga\hertz} phantom targets, while highlighting that the controlled simulator lacks spontaneous infant movement. In hospitalized neonates, however, random body movements (RBMs)---limb kicks, trunk squirms, grunting transients, twin crosstalk, and bedside nursing interventions of \SIrange{5}{50}{\milli\meter} amplitude---routinely exceed preterm thoracic respiratory excursions (\SIrange{0.3}{1.5}{\milli\meter}) by \SIrange{20}{30}{\decibel} \citep{li2008random,beltrao2022contactless,krbec2024emerging}. Because millimeter-scale breathing modulates a \SI{24}{\giga\hertz} carrier of wavelength $\radarLambda=\SI{12.5}{\milli\meter}$, severe RBM drives multiple full $2\pi$ phase wraps and broadband spectral splatter. Extending our initial Stage~5 investigation (\texttt{EXP-5}) to full Stage~5v2, this chapter advances four integrated contributions: (i)~exposing the $67.34\%$ NICU wired-impedance saturation bias and digitizing Beltr\~ao~et~al.'s complete clinical observation log (\texttt{beltrao\_data/annotations.pdf}: $36$ sessions, $262$ bedside events) as independent non-radar ground truth; (ii)~extending deterministic HPSS into an exact differentiable multi-scale soft-mask operator (\texttt{Diff-MS-HPSS}), an $O(2)\times\mathbb{R}_{>0}$-invariant Huber phase-velocity filter (\texttt{HuberVel}), and an end-to-end differentiable intra-window frame-Doppler soft excision front end (\texttt{FrameDoppler-HPSS}); (iii)~resolving the unthresholded coasting clean-signal precision tax (\SI{0.19}{\bpm}) and recovery lag via a $10$-parameter dual-horizon agile HMM (\texttt{Agile-10}), an $11$-parameter dead-zone out-of-band Doppler gate (\texttt{DZ-Coast-11}), and a unified $14$-parameter architecture (\texttt{Unified-14}); and (iv)~benchmarking all $14$ nested models (\texttt{M0}--\texttt{M9}) across clinical LOPO strata, $175$ real impedance-saturated blackouts plus $27$ annotated episodes, supervised bedside RBM detection / pause-safe triage, and a $294$-trace \SI{24.2}{\giga\hertz} multiplicative RF-phase phantom grid seeded with real annotated NICU bursts.
+
+\section{RF-Phase Cross-Modulation, Saturation Bias, and Clinical Annotations}
+\label{sec:ch7_rbm_physics}
+
+\subsection{The Unobserved Majority: Impedance Saturation Across 20{,}531 Windows}
+
+Previous evaluations on \texttt{pool30\_sync} (Chapters~\ref{ch:forensics_viterbi}--\ref{ch:uncertainty_conformal}) scored algorithms exclusively on the $6{,}640$ sliding \SI{30}{\second} windows passing the VitaGuard thoracic-impedance amplitude gate ($|V_{\mathrm{resp}}(t)| < \SI{2.99}{\volt}$) under branch-neutral synchronization. Auditing the complete continuous recordings across all $S=28$ synchronized sessions exposes the clinical magnitude of neonatal movement:
+\begin{itemize}\emergencystretch=2em
+  \item Out of \textbf{20{,}531 total radar analysis windows}, $20{,}333$ overlap the EDF monitor recording ($198$ lie outside the aligned EDF boundaries). Within those $20{,}333$ aligned windows, \textbf{13{,}693 windows ($67.34\%$)} fail wired impedance gating during infant movement or electrode saturation ($13{,}891$ total non-valid windows, $67.66\%$). Evaluating a radar tracker solely on impedance-valid windows therefore omits roughly two-thirds of bedside monitoring time---the exact intervals when physical movement corrupts wired ECG/impedance leads.
+  \item Even among the $6{,}640$ reference-valid windows, the locked Beltr\~ao NMF sparsity rule \citep{beltrao2022contactless} flags \textbf{1{,}343 windows ($20.23\%$)} across all $11/11$ infants as \texttt{Heavy-RBM} ($\sim$\texttt{minmove}, rejecting $>2$ NMF components), while $5{,}297$ ($79.77\%$) are \texttt{Minimal-Move}. Removing the artificial gate exposes $175$ contiguous impedance-saturated bursts (\SIrange{4}{120}{\second} duration across $11/11$ infants) cleanly bracketed within $\le\SI{15}{\second}$ by stable pre- and post-burst impedance anchors ($|f_{\mathrm{pre}}-f_{\mathrm{post}}|\le \SI{15}{\bpm}$).
+\end{itemize}
+
+\subsection{Digitized Bedside Clinical Ground Truth (\texttt{annotations.pdf})}
+\label{sec:ch7_annotations_pdf}
+
+Because wired impedance gating conflates electrode contact loss, quiet low-amplitude breathing, and true gross motion, Stage~5v2 digitizes the complete bedside observer protocols from Beltr\~ao~et~al.'s Supplementary Material (\texttt{beltrao\_data/annotations.pdf}, Supplementary Table~1 and Tables~2a--2d) inside \texttt{thesis/clinical\_annotations.py}. Across all $12$ NICU patients and $36$ recording sessions (\texttt{1.1}--\texttt{12.3}, verified to $100\%$ protocol-count parity against the locked \texttt{protocols.py} ledger), human observers logged \textbf{262 timestamped bedside events} comprising $30$ care/clinical interventions and $232$ spontaneous transients: $184$ \texttt{infant\_movement} episodes, $33$ \texttt{vocal\_transient} events (crying/grunting), $27$ \texttt{care\_intervention} events ($25$ direct bedside interactions such as sensor fastening or mother/nurse presence, plus $2$ ambient room events), and $18$ \texttt{twin\_interference} events, including $14$ point timestamps symmetrically padded by $\pm\SI{5}{\second}$.
+
+Mapping all intervals onto the synchronized timeline yields an independent human-observed breakdown across all $20{,}333$ in-overlap NICU windows:
+\begin{itemize}\emergencystretch=2em
+  \item \texttt{Clinical\_Quiet} (zero overlap with active bedside events): $12{,}902$ windows ($63.45\%$), of which $7{,}478$ ($57.96\%$) are nonetheless impedance-saturated ($5{,}424$ valid);
+  \item \texttt{Infant\_Movement}: $5{,}752$ windows ($28.29\%$, $87.93\%$ saturated, $694$ valid);
+  \item \texttt{Pure\_Vocal\_Transient}: $1{,}097$ windows ($5.40\%$, $92.80\%$ saturated, $79$ valid);
+  \item \texttt{Direct\_Bedside\_Intervention}: $495$ windows ($2.43\%$, $69.90\%$ saturated, $149$ valid);
+  \item \texttt{Twin\_Interference}: $434$ windows ($2.13\%$, only $21.66\%$ saturated, leaving $340$ radar windows where the co-bedded twin's motion evades single-infant impedance gating!);
+  \item \texttt{Any\_Active\_Annotated\_RBM}: $6{,}538$ windows ($32.15\%$, $82.49\%$ saturated; $5{,}732$ windows with $\ge 20\%$ annotated overlap across the \SI{30}{\second} window).
+\end{itemize}
+Independent Gate~8 verification confirms precise sub-second alignment between human timestamps and out-of-band Doppler energy: during the Session~\texttt{7.3} care event \texttt{fasten O2-Sensor} at \SIrange{170}{195}{\second}, the causal pre-bandpass $[3.0,7.5]\,\mathrm{Hz}$ Doppler ratio $r_{\mathrm{hf}}$ surges $4.51\times$ from $0.0245$ in quiet epochs to a mean of $0.1106$ ($27$ overlapping windows, window peak $0.273$, Figure~\ref{fig:ch7_rbm_sar}(a)).
+
+\subsection{Multiplicative Carrier-Phase Mixing vs.\ Additive Baseband Myths}
+
+A common pitfall in radar artifact benchmarks is injecting body movement \emph{additively} into the post-demodulated complex baseband signal ($z_{\mathrm{add}}(t) = z_{\mathrm{clean}}(t) + \alpha_{\mathrm{add}}\,r(t)$). In real single-channel \SI{24}{\giga\hertz} quadrature Doppler radar, however, thoracic displacement $\chestDispResp$ and torso displacement $\chestDispRBM$ add inside the round-trip RF propagation phase prior to mixer downconversion \citep{li2008random,morgan2009novel}:
+\begin{equation}
+  z_{\mathrm{hyb}}(t)
+  = z_{\mathrm{resp}}(t)\cdot \exp\!\left(j\,\frac{4\pi}{\radarLambda}\,\chestDispRBM\right)
+  = z_{\mathrm{resp}}(t)\cdot \exp\!\Bigl(j\,\alpha_{\mathrm{SAR}}\,w_{\mathrm{burst}}(t)\,\tilde{\phi}_{\mathrm{RBM}}(t)\Bigr),
+  \label{eq:ch7_rf_phase_mixing}
+\end{equation}
+where $\alpha_{\mathrm{SAR}} = \sigma_{\phi,\mathrm{resp}}\cdot 10^{-\mathrm{SAR}_{\mathrm{dB}}/20}$ scales $14$ real detrended NICU RBM segments $\tilde{\phi}_{\mathrm{RBM}}(t)$ verified directly against \texttt{annotations.pdf} (including \texttt{2.3} \emph{mother at patient}, \texttt{7.3} \emph{fasten O2-Sensor}, and $12$ annotated \emph{infant movement} bursts) relative to the phantom's empirical respiratory phase deviation $\sigma_{\phi,\mathrm{resp}}$, and $w_{\mathrm{burst}}(t)$ is a Tukey-tapered burst envelope ($\alpha=0.30$). Unlike additive noise, unit-modulus multiplication by $\exp(j\Delta\phi_{\mathrm{RBM}}(t))$ convolves the crisp respiratory Bessel harmonics with the broadband Doppler spectrum of $\tilde{\phi}_{\mathrm{RBM}}(t)$ during the burst while preserving instantaneous complex magnitude $|z_{\mathrm{hyb}}(t)|=|z_{\mathrm{resp}}(t)|$. When burst duration $D$ stays short relative to the \SI{30}{\second} window ($D \le \SI{8}{\second}$, or $\le 27\%$ of samples), the uncorrupted \SI{22}{\second} sub-interval dominates both Fourier integration and horizontal median filtering, keeping errors below \SI{0.09}{\bpm} down to $\mathrm{SAR}=\SI{-15}{\decibel}$. Conversely, in our Stage~5v2 additive-versus-multiplicative control at $\mathrm{SAR}=\SI{-15}{\decibel}$ and $D=\SI{8}{\second}$, naive additive baseband scaling degrades raw \texttt{M0} from \SI{0.042}{\bpm} (multiplicative) to \SI{0.949}{\bpm} (additive) and Huber phase-velocity filtering \texttt{M1c} from \SI{0.047}{} to \SI{2.735}{\bpm} (compared with \SI{0.086}{} vs.\ \SI{0.124}{\bpm} for fixed HPSS \texttt{M3}). Physical RF-phase RBM only breaks harmonic coherence cleanly once burst duration crosses the $50\%$ median-filter breakdown threshold ($D = \SI{16}{\second}$, Section~\ref{sec:ch7_benchmarks}).
+
+\section{Differentiable Source Separation, Phase-Velocity, and Frame-Doppler Front Ends}
+\label{sec:ch7_diff_mshpss}
+
+Fixed Harmonic--Percussive Source Separation (\texttt{H0}, Section~\ref{sec:ch2_separation}) uses a single rectangular STFT median kernel $(\hpssLenH=7,\hpssLenP=21)$ with Wiener exponent $\hpssGamma=2$, achieving $6.95\times$ CPU speedup over Beltr\~ao's iterative rank-$11$ NMF (\SI{4.13}{\milli\second} vs.\ \SI{28.66}{\milli\second} per window) while remaining vulnerable to sustained intra-window motion ($D\gtrsim \SI{12}{\second}$) that crosses the $50\%$ median-filter breakdown limit.
+
+\subsection{Exact Logistic Equivalence and Multi-Scale Soft Mask (\texttt{Diff-MS-HPSS})}
+
+Observe that FitzGerald's stabilized Wiener harmonic mask \citep{fitzgerald2010harmonic} satisfies an exact algebraic identity as a logistic sigmoid applied to the log harmonic-to-percussive magnitude ratio:
+\begin{equation}
+  M_{\mathrm{HPSS}}[k,m]
+  = \frac{\tilde{H}[k,m]^{\gamma}}{\tilde{H}[k,m]^{\gamma} + \tilde{P}[k,m]^{\gamma}}
+  = \frac{1}{1 + \exp\bigl(-\gamma\log(\tilde{H}[k,m]/\tilde{P}[k,m])\bigr)}
+  = \sigma\biggl(\gamma\log\frac{\tilde{H}[k,m]}{\tilde{P}[k,m]}\biggr),
+  \label{eq:ch7_wiener_logistic}
+\end{equation}
+where $\tilde{H} = H + \varepsilon_1$, $\tilde{P} = P + \varepsilon_1$, and scale-homogeneous stabilizer $\varepsilon_1[m] = 10^{-12}\cdot\frac{1}{F_{\mathrm{band}}}\sum_k (H_2[k,m]+P_2[k,m])$ guarantees exact scale invariance.
+
+Building upon Eq.~\eqref{eq:ch7_wiener_logistic}, we define a $5$-parameter differentiable multi-scale and frame-gated spectrogram mask (\texttt{Diff-MS-HPSS}, \texttt{M4}) over three complementary median kernel scales $\mathcal{S} = \{(5,15),\,(7,21),\,(13,31)\}$ spanning short transient kicks (\SI{5}{\second}), nominal breathing (\SI{7}{\second}), and sustained squirms (\SI{13}{\second}):
+\begin{equation}
+  M_{\pmb{\psi}}[k,m] = \sigma\!\left(
+    \sum_{s=1}^{3} \gamma_s \log\frac{H_s[k,m]+\varepsilon_1[m]}{P_s[k,m]+\varepsilon_1[m]}
+    - \beta_M
+    - \kappa_{\mathrm{frm}}\,\tilde{r}_P[m]
+  \right),
+  \quad \pmb{\psi} = (\gamma_1,\gamma_2,\gamma_3,\beta_M,\kappa_{\mathrm{frm}})^\top,
+  \label{eq:ch7_diff_ms_hpss}
+\end{equation}
+where $\tilde{r}_P[m] = \sum_k P_2[k,m]^2 / \bigl(\sum_k (H_2[k,m]^2+P_2[k,m]^2)+\varepsilon_2[m]\bigr)\in [0,1]$ is the nominal-scale per-frame percussive energy fraction, and the passband mask operates over all $F_{\mathrm{band}}=88$ mirror-symmetric two-sided STFT bins covering $0.25\le |f_k|<\SI{3.00}{\hertz}$. Crucially:
+\begin{enumerate}\emergencystretch=2em
+  \item \textbf{Exact Closed-Form Reduction:} At $\pmb{\psi}_0 = (0,\,2,\,0,\,0,\,0)^\top$, Eq.~\eqref{eq:ch7_diff_ms_hpss} reduces identically ($\le\num{2.22e-16}$ machine precision in Gate~3) to the locked Wiener HPSS mask \texttt{H0}.
+  \item \textbf{Exact Baseband Symmetry Invariance:} Scaling or rotating raw quadrature samples $z(t)\mapsto a\,e^{j\vartheta}z(t)$ under $SO(2)\times\mathbb{R}_{>0}$ scales $H_s,P_s,\varepsilon_1$ identically by $a>0$, leaving every log-margin $U_s[k,m]=\log(\tilde{H}_s/\tilde{P}_s)$ and $\tilde{r}_P[m]$ strictly invariant ($\le\num{8.44e-15}$ in Gate~4).
+\end{enumerate}
+
+\subsection{Precomputed Linear Synthesis-Filter-PSD Operator and Adjoint}
+
+Applying overlap-add complex iSTFT \citep{griffin1984signal}, the $64$-tap zero-phase Kaiser bandpass filter, and the $512$-point two-sided DFT PSD across $T_f=28$ STFT frames maps the masked passband spectrogram $\hat{\mathbf{x}}_{\mathrm{band}}(\pmb{\psi}) = \mathbf{m}_{\pmb{\psi}} \odot \mathbf{x}_{\mathrm{eq}} \in \mathbb{C}^{2464}$ ($88\times 28$) linearly to the folded spectrum $\mathbf{z}_{\pm} = \mathbf{L}_{g,\pm}\,\hat{\mathbf{x}}_{\mathrm{band}}(\pmb{\psi})$ via precomputed complex matrices $\mathbf{L}_{g,+},\mathbf{L}_{g,-} \in \mathbb{C}^{K_{\mathrm{grid}}\times 2464}$. Let $\mathbf{v}_1 = \mathbf{W}_{\mathrm{interp}}\bigl(|\mathbf{z}_+|^2 + |\mathbf{z}_-|^2\bigr) \in \mathbb{R}_{\ge 0}^{N_B}$ be the linearly interpolated fundamental PSD on the $1\text{--}\mathrm{bpm}$ state grid ($N_B=73$), normalized homogeneously to degree zero via smooth $\ell_p$ normalization ($\nu_p = \|\mathbf{v}_1\|_{24}$):
+\begin{equation}
+  \Phi_{t,0}(q_k;\pmb{\psi}) = \log\!\left(\frac{v_{1,k}}{\nu_p} + \varepsilon_0\right), \qquad \varepsilon_0 = 10^{-3}.
+  \label{eq:ch7_lp_salience}
+\end{equation}
+Backpropagating any loss gradient $g_{\Phi} = \partial\mathcal{L}/\partial \Phi_{t,0}$ yields exact analytical Wirtinger adjoints into $\pmb{\psi}$ in a single vectorized BLAS pass:
+\begin{align}
+  g_{\mathbf{v}_1} &= \frac{1}{\nu_p}\left(g_{\mathbf{p}_1} - \langle g_{\mathbf{p}_1}, \mathbf{p}_1 \rangle\,\mathbf{p}_1^{p-1}\right), \qquad \mathbf{p}_1 = \mathbf{v}_1/\nu_p, \\
+  \frac{\partial \mathcal{L}}{\partial \mathbf{m}_{\pmb{\psi}}} &= \Re\!\left\{\left[\mathbf{L}_{g,+}^\mathrm{H}\bigl(2(\mathbf{W}_{\mathrm{interp}}^\top g_{\mathbf{v}_1})\odot\mathbf{z}_+\bigr) + \mathbf{L}_{g,-}^\mathrm{H}\bigl(2(\mathbf{W}_{\mathrm{interp}}^\top g_{\mathbf{v}_1})\odot\mathbf{z}_-\bigr)\right] \odot \overline{\mathbf{x}_{\mathrm{eq}}}\right\}.
+  \label{eq:ch7_wirtinger_adjoint}
+\end{align}
+Clean-room verification confirms forward linear-operator waveform parity within $\num{2.10e-12}$ (relative PSD parity $\num{2.05e-14}$) and exact central finite-difference BPTT gradient agreement within $\le\num{3.81e-8}$ across every parameterized model in the ladder (\texttt{M4}, \texttt{M5}, \texttt{M6}, \texttt{M1b}, \texttt{M7}, \texttt{M8}, \texttt{M9}).
+
+\subsection{Instantaneous Huber Phase-Velocity (\texttt{M1c}) and Frame-Doppler Soft Excision (\texttt{M1b})}
+
+To overcome the $50\%$ horizontal median-filter ceiling exposed during $D=\SI{16}{\second}$ RF-phase bursts without sacrificing $O(2)\times\mathbb{R}_{>0}$ symmetry, Stage~5v2 introduces two physics-constrained front ends:
+\begin{enumerate}\emergencystretch=2em
+  \item \textbf{Huber Phase-Velocity Front End (\texttt{M1c}, $0$p):} Computes adjacent-sample wrapped angular velocity $\omega[n] = \arg(z_{\mathrm{CSD}}[n]\,\overline{z_{\mathrm{CSD}}[n-1]})$, clips transient velocity spikes symmetrically via a Huber threshold at $1.5\times$ median absolute deviation ($\mathrm{MAD}$) of $|\omega|$ while re-centering the per-window drift bias, and re-integrates unit-modulus complex phase before Kaiser bandpass filtering. Operating purely on unit-modulus phase increments guarantees exact $O(2)\times\mathbb{R}_{>0}$ invariance ($\num{0.0}$ discrepancy in Gate~4) at \SI{1.90}{\milli\second} per window ($15.05\times$ faster than iterative NMF).
+  \item \textbf{Intra-Window Frame-Doppler Soft Excision (\texttt{M1b}, $2$p):} Rather than waiting for the entire \SI{30}{\second} window median filter to collapse, we compute per-STFT-frame out-of-band Doppler splatter $r_{\mathrm{hf}}[m]$ over $[3.0,7.5]\,\mathrm{Hz}$ ($m=1,\dots,28$) directly from raw CSD frames and downweight corrupted sub-second frames before temporal Fourier synthesis via a $2$-parameter differentiable exponential gate:
+  \begin{equation}
+    w_{\mathrm{frm}}[m] = \exp\!\Bigl(-\lambda_{\mathrm{hf}}\,\mathrm{softplus}_{\beta}\bigl(r_{\mathrm{hf}}[m] - \tau_{\mathrm{hf}}\bigr)\Bigr) \in (0, 1],
+    \label{eq:ch7_frame_doppler_weight}
+  \end{equation}
+  where $\lambda_{\mathrm{hf}}\ge 0$ sets excision steepness, $\tau_{\mathrm{hf}}\in[0.005,0.06]$ is the high-frequency frame dead-zone threshold, and $\mathrm{softplus}_{\beta}$ ($100$) preserves $C^\infty$ gradients. Using precomputed per-frame synthesis bases $(\mathbf{C}_+,\mathbf{C}_-)$ verified in Gate~3 against \texttt{Diff-MS-HPSS} at $\pmb{\psi}_0$ to $\num{8.44e-15}$, \texttt{M1b} reduces memoryless inference latency to \SI{3.15}{\milli\second} per window ($9.09\times$ faster than NMF) while cleanly excising $D=\SI{16}{\second}$ burst frames in time prior to PSD integration (BPTT finite-difference error $\le\num{1.24e-8}$).
+\end{enumerate}
+
+\section{Percussive Coasting, Dead-Zone Doppler Control, and Clinical Triage}
+\label{sec:ch7_coasting_triage}
+
+When broadband RBM Doppler corrupts an entire \SI{30}{\second} window, no intra-window source separation mask can reconstruct the hidden respiratory fundamental. Instead, the tracker must modulate its discrete Markov emission reliability causally.
+
+\subsection{Unthresholded Percussive-Gated Coasting (\texttt{M5}/\texttt{M6})}
+
+For each \SI{30}{\second} window $t$, define the $O(2)\times\mathbb{R}_{>0}$-invariant window-level passband percussive-to-total energy ratio from the nominal $(7,21)$ HPSS spectrogram:
+\begin{equation}
+  r_P(t) = \frac{\sum_{k,m} P_2[k,m]^2}{\sum_{k,m} \bigl(H_2[k,m]^2 + P_2[k,m]^2\bigr) + \varepsilon_2} \in [0, 1].
+  \label{eq:ch7_rp_ratio}
+\end{equation}
+Multiplying the shift-equivariant \texttt{FilterSafe-8} log-emission potential $\ell_t^{\mathrm{FS8}}(q_k)$ by an unthresholded coasting gate parameterized by $\eta_{\mathrm{RBM}} \ge 0$ yields:
+\begin{equation}
+  \ell_t^{\mathrm{RBM}}(q_k) = g_t(\eta_{\mathrm{RBM}})\,\ell_t^{\mathrm{FS8}}(q_k),
+  \qquad g_t(\eta_{\mathrm{RBM}}) = \bigl(1 - r_P(t)\bigr)^{\eta_{\mathrm{RBM}}} \in [0, 1].
+  \label{eq:ch7_coasting_gate}
+\end{equation}
+Gate~4 verifies three exact limits to machine precision: (i)~at $\eta_{\mathrm{RBM}}=0$, $g_t(0)=1$ recovers \texttt{FilterSafe-8} (\SI{0.0}{\bpm}); (ii)~as $r_P(t)\to 1$, emission likelihoods flatten ($e_t^{\mathrm{RBM}}(q_k)\to 1$), transitioning strictly to pure Markov prior propagation $\pmb{\alpha}_t = \transMat^\top\pmb{\alpha}_{t-1}$ ($\num{0.0}$ difference); and (iii)~closed-form Wirtinger/BPTT coasting gradients match central finite differences to $\le\num{1.25e-8}$.
+
+\subsection{The Pause-Confusion Trap, Agile Dual Horizon (\texttt{M7}), and Dead-Zone Coasting (\texttt{M8}/\texttt{M9})}
+
+Stage~5 exposes two distinct clinical and physical side effects of unthresholded passband coasting Eq.~\eqref{eq:ch7_coasting_gate} ($\eta_{\mathrm{RBM}}=5.80\text{--}6.16$):
+\begin{itemize}\emergencystretch=2em
+  \item \textbf{Quiet-Pause Confusion \& Clean-Phantom Precision Tax:} During quiet apnea pauses ($>\SI{5}{\second}$, $N=1{,}581$), respiratory harmonic power $H_2$ drops alongside noise, elevating \emph{passband} $r_P(t)$ from a clean median of $0.343$ to $0.392$---overlapping valid \texttt{Heavy-RBM} ($0.393$). Unthresholded coasting thus attenuates clean and quiet-pause emissions alike ($g_{\mathrm{M6}}=0.098$ on clean minimal-move windows), inflating naive \texttt{M5}/\texttt{M6} pause-rejection ratios to $\mathrm{RR}_{80}=1.7877\times$ / $1.6845\times$ (violating our $\le 1.15\times$ apnea-safety criterion) and causing a $\sim\SI{0.19}{\bpm}$ sub-bin precision tax on noise-free stationary phantoms (\texttt{M5} \SI{0.204}{\bpm}, \texttt{M6} \SI{0.189}{\bpm} vs.\ \SI{0.020}{\bpm} for \texttt{FS8}).
+  \item \textbf{Post-Burst Inertia:} Holding $\sigma_{\mathrm{slow}}\approx\SIrange{3.0}{3.5}{\bpm}$ across a motion episode smooths burst excursions but delays re-acquisition slightly once the infant settles (\SIrange{9.66}{9.92}{\second} vs.\ \SI{8.97}{\second} for \texttt{FS8}).
+\end{itemize}
+
+Physical Doppler kinematics breaks this degeneracy. Whereas quiescent apnea lowers power inside $[0.30, 3.00]\,\mathrm{Hz}$ \emph{without} generating broadband movement above \SI{3.0}{\hertz}, active carrier-phase modulation from torso or nurse movement spills energy directly into the pre-bandpass $[3.0, 7.5]\,\mathrm{Hz}$ band:
+\begin{equation}
+  r_{\mathrm{hf}}(t) = \frac{\sum_{3.0 < |f_k| \le 7.5\,\mathrm{Hz}} |X_{\mathrm{CSD}}[k]|^2}{\sum_{0.25 \le |f_k| \le 7.5\,\mathrm{Hz}} |X_{\mathrm{CSD}}[k]|^2 + \varepsilon_{\mathrm{hf}}} \in [0, 1].
+  \label{eq:ch7_rhf_ratio}
+\end{equation}
+Leveraging $r_{\mathrm{hf}}(t)$ alongside a short \SI{12}{\second} trailing observation horizon, Stage~5v2 formulates three causal state-space architectures:
+\begin{enumerate}\emergencystretch=2em
+  \item \textbf{Dual-Horizon Agile Tracker (\texttt{M7}, $10$p):} Pairs nominal \SI{30}{\second} emissions with causal trailing \SI{12}{\second} observations mixed at $\rho_{\mathrm{ag}}\cdot\mathbb{I}_{\mathrm{release}}$ whenever burst energy subsides ($\delta_{\mathrm{ag}}$ threshold), preserving clean \SI{30}{\second} resolution while shedding post-burst \SI{30}{\second}-window inertia (\SI{8.51}{\second} fastest recovery in Benchmark~5B).
+  \item \textbf{Dead-Zone Out-of-Band Doppler Coasting (\texttt{M8}, $11$p):} Replaces Eq.~\eqref{eq:ch7_coasting_gate} with a two-part dead-zone gate triggered \emph{strictly} when out-of-band Doppler splatter crosses threshold $\tau_{\mathrm{dop}}$:
+  \begin{equation}
+    g_t^{\mathrm{DZ}} = \exp\!\Bigl(-\eta_{\mathrm{dop}}\,\mathrm{softplus}_{\beta}(r_{\mathrm{hf}}(t)-\tau_{\mathrm{dop}})\Bigr)
+    \cdot \bigl(1 - r_P(t)\bigr)^{\eta_p\,\sigma_{\mathrm{act}}(r_{\mathrm{hf}}(t)-\tau_{\mathrm{dop}})} \in (0, 1],
+    \label{eq:ch7_deadzone_gate}
+  \end{equation}
+  so $g_t^{\mathrm{DZ}} = 1.0000$ holds cleanly on stationary targets ($\tau_{\mathrm{dop}}=0.008\text{--}0.018 \gg r_{\mathrm{hf},\mathrm{clean}}\approx 0$, Gate~4 verified \texttt{deadzone\_clean\_gate\_min = 1.0}) and keeps $g_{\mathrm{M8}}=0.802$ / $g_{\mathrm{M9}}=0.811$ on clean NICU minimal-move windows vs.\ $0.085$ / $0.098$ for \texttt{M5}/\texttt{M6}, while engaging smoothly ($g_{\mathrm{M8}}=0.457$) during saturated movement.
+  \item \textbf{Unified Two-Stage Architecture (\texttt{M9}, $14$p):} Integrates intra-window \texttt{FrameDoppler} soft excision Eq.~\eqref{eq:ch7_frame_doppler_weight} ($\lambda_{\mathrm{hf}},\tau_{\mathrm{hf}}$) with causal dual-horizon \SI{12}{\second}/\SI{30}{\second} blending ($\rho_{\mathrm{ag}}$) and dead-zone Doppler coasting Eq.~\eqref{eq:ch7_deadzone_gate} ($\eta_{\mathrm{dop}},\tau_{\mathrm{dop}},\eta_p$) in one end-to-end differentiable model (BPTT gradient error $\le\num{1.21e-8}$).
+  \item \textbf{Decoupled Pause-Safe Three-State Clinical Triage:} For alarm abstention, we pair Chapter~\ref{ch:uncertainty_conformal}'s pause-neutral geometric SQI ($u_{6b,\mathrm{R2e}}$, $\mathrm{RR}_{\mathrm{pause}}=1.1275\times$) with the causal Doppler-percussive barrier $b_{\mathrm{motion}}(t) = \mathrm{clip}\!\bigl((r_P(t)r_{\mathrm{hf}}(t)-0.025)/0.05,\,0,\,1\bigr)$:
+  \begin{equation}
+    u_{\mathrm{decoupled}}(t) = 1 - \sqrt{\bigl(1 - u_{6b,\mathrm{R2e}}(t)\bigr)\bigl(1 - b_{\mathrm{motion}}(t)\bigr)},
+    \label{eq:ch7_decoupled_triage}
+  \end{equation}
+  assigning windows causally to \texttt{State 1 (Active RBM)} if $b_{\mathrm{motion}}(t)>0.15$ or $b_{\mathrm{ood}}(t)>0.10$, \texttt{State 2 (Quiet Pause)} if $s_{\mathrm{pause}}(t) = \mathrm{clip}\!\bigl((r_P(t)-0.36)/0.15,0,1\bigr)(1-b_{\mathrm{motion}})(1-b_{\mathrm{ood}}) > 0.25$, and \texttt{State 0 (Clean)} otherwise.
+\end{enumerate}
+
+\section{Four-Benchmark Empirical Evaluation (Stage~5v2)}
+\label{sec:ch7_benchmarks}
+
+We evaluate the complete $14$-model nested ladder (\texttt{M0}--\texttt{M9}) trained strictly on \SI{1}{\hertz} monitor trends under patient-disjoint $11$-infant LOPO (zero phantom tuning, zero reference or \texttt{annotations.pdf} label leakage during training). Table~\ref{tab:ch7_learned_params} summarizes the converged parameter geometry across all seven parameterized models:
+\begin{enumerate}\emergencystretch=2em
+  \item \textbf{KKT Sparsity Collapse in Joint \texttt{M6} vs.\ Structured Survival in \texttt{M1b}/\texttt{M8}/\texttt{M9}:} Inside joint \texttt{M6}, $\gamma_1,\gamma_3,\kappa_{\mathrm{frm}}$ pin cleanly to $0.0000$ in all $11/11$ folds, reducing \texttt{Diff-MS-HPSS} to a single relaxed $(7,21)$ HPSS kernel alongside steep coasting ($\eta_{\mathrm{RBM}}=5.795$). By contrast, frame-Doppler excision (\texttt{M1b}/\texttt{M9}) converges reproducibly away from bounds at $\lambda_{\mathrm{hf}}\approx 43.4$ and $\tau_{\mathrm{hf}}\approx 0.005\text{--}0.006$, while dead-zone Doppler coasting (\texttt{M8}/\texttt{M9}) learns an interior threshold $\tau_{\mathrm{dop}} = 0.0175\text{--}0.0179$ ($0.0080$ full $K=11$), steepness $\eta_{\mathrm{dop}} = 3.75\text{--}3.98$, and secondary percussive exponent $\eta_p = 2.46\text{--}2.78$.
+  \item \textbf{Interior Transition Tightness in \texttt{M7}/\texttt{M8}/\texttt{M9}:} Dual-horizon \texttt{M7} learns near-unit agile mixing ($\rho_{\mathrm{ag}}=0.989 \pm 0.037$) with tight dynamics ($\sigma_{\mathrm{slow}}=\SI{1.149}{\bpm}$), while unified \texttt{M9} blends agile updates at $\rho_{\mathrm{ag}}=0.741\pm 0.271$ ($K=11: 0.633$) and $\sigma_{\mathrm{slow}}=\SI{1.813}{\bpm}$.
+\end{enumerate}
+
+\begin{table}[htbp]
+  \centering
+  \scriptsize
+  \setlength{\tabcolsep}{3.0pt}
+  \caption{Stage~5v2 converged parameter geometry across $11$-infant LOPO (\texttt{pool30\_sync}) and full-cohort ($K=11$) frozen fits across all seven parameterized models.}
+  \label{tab:ch7_learned_params}
+  \begin{tabularx}{\textwidth}{@{}l l r r r >{\raggedright\arraybackslash}X@{}}
+    \toprule
+    Model & Parameter & LOPO Mean$\pm$SD & LOPO Range & $K{=}11$ & Boundary Behavior \\
+    \midrule
+    \texttt{M1b} (2p) & $\lambda_{\mathrm{hf}}$ & $43.40 \pm 2.17$ & $[38.16, 45.92]$ & $43.33$ & Interior excision \\
+                      & $\tau_{\mathrm{hf}}$ & $0.0061 \pm 0.0010$ & $[0.005, 0.008]$ & $0.0056$ & Active frame gate \\
+    \midrule
+    \texttt{M4} (5p) & $\gamma_1,\gamma_2,\gamma_3$ & $0.00, 1.40{\pm}0.42, 0.56{\pm}0.23$ & $[0,0],[0.2,1.8],[0,0.8]$ & $0.00, 1.51, 0.56$ & $\gamma_1{=}\kappa_{\mathrm{frm}}{=}0$ \\
+                     & $\beta_M, \kappa_{\mathrm{frm}}$ & $-0.53{\pm}0.24,\; 0.00{\pm}0.00$ & $[-0.80,-0.19],[0,0]$ & $-0.63,\; 0.00$ & $\beta_M$ interior \\
+    \midrule
+    \texttt{M5} (9p) & $w_5, \sigma_{\mathrm{slow}}$ & $3.65{\pm}0.15,\; 3.50{\pm}0.74$ & $[3.48,3.91],[2.01,4.57]$ & $3.61,\; 3.54$ & Widened $\sigma_{\mathrm{slow}}$ \\
+                     & $\eta_{\mathrm{RBM}}$ & $6.13 \pm 0.27$ & $[5.72, 6.65]$ & $6.16$ & Interior ($>0$) \\
+    \midrule
+    \texttt{M6} (14p) & $w_5, \sigma_{\mathrm{slow}}$ & $3.38{\pm}0.11,\; 2.97{\pm}0.64$ & $[3.22,3.58],[1.79,3.89]$ & $3.37,\; 3.01$ & Joint interior \\
+                      & $\eta_{\mathrm{RBM}}, \gamma_2$ & $5.77{\pm}0.24,\; 0.86{\pm}0.65$ & $[5.41,6.25],[0.20,1.73]$ & $5.80,\; 1.16$ & $\gamma_1,\gamma_3,\kappa_{\mathrm{frm}}{=}0$ pin \\
+                      & $\beta_M$ & $-1.050 \pm 0.383$ & $[-1.490, -0.543]$ & $-1.373$ & Interior margin \\
+    \midrule
+    \texttt{M7} (10p) & $w_5, \sigma_{\mathrm{slow}}$ & $3.96{\pm}0.15,\; 1.15{\pm}0.04$ & $[3.69,4.22],[1.11,1.21]$ & $3.96,\; 1.14$ & Tight transition \\
+                      & $\rho_{\mathrm{ag}}$ & $0.989 \pm 0.037$ & $[0.876, 1.000]$ & $1.000$ & Near-unit agile blend \\
+    \midrule
+    \texttt{M8} (11p) & $w_5, \sigma_{\mathrm{slow}}$ & $3.65{\pm}0.80,\; 2.38{\pm}1.87$ & $[1.83,4.66],[1.00,6.00]$ & $3.72,\; 1.61$ & Clean dead-zone \\
+                      & $\eta_{\mathrm{dop}}, \tau_{\mathrm{dop}}$ & $3.98{\pm}2.99,\; 0.018{\pm}0.009$ & $[1.37,12.3],[0.008,0.027]$ & $1.21,\; 0.008$ & Active Doppler gate \\
+                      & $\eta_p$ & $2.78 \pm 0.51$ & $[1.67, 3.65]$ & $2.15$ & Gated percussive exp. \\
+    \midrule
+    \texttt{M9} (14p) & $\sigma_{\mathrm{slow}}, \rho_{\mathrm{ag}}$ & $1.81{\pm}1.42,\; 0.74{\pm}0.27$ & $[1.07,6.00],[0.27,1.00]$ & $1.84,\; 0.63$ & Agile blend \\
+                      & $\eta_{\mathrm{dop}}, \tau_{\mathrm{dop}}, \eta_p$ & $3.75{\pm}3.16,\; 0.018,\; 2.46$ & $[1.23,12.4],[0.008,0.027]$ & $1.22,\; 0.008,\; 2.21$ & Dead-zone interior \\
+                      & $\lambda_{\mathrm{hf}}, \tau_{\mathrm{hf}}$ & $43.41{\pm}2.17,\; 0.0050$ & $[38.16,45.94],[0.005]$ & $43.36,\; 0.0050$ & Joint frame excision \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Benchmark 5A: Stratified Clinical LOPO, Annotated Regimes, and CPU Speedup}
+
+Tables~\ref{tab:ch7_b5a_lopo} and~\ref{tab:ch7_b5a_annotations} plus Figure~\ref{fig:ch7_rbm_sar}(b) summarize all $14$ models across NMF-derived strata (\texttt{Heavy-RBM}, \texttt{Minimal-Move}, \texttt{All Valid}) and \texttt{annotations.pdf} strata:
+\begin{itemize}\emergencystretch=2em
+  \item \textbf{Memoryless Source Separation Runtime \& Accuracy:} Fixed HPSS (\SI{4.13}{\milli\second} per window, $6.95\times$ speedup over Beltr\~ao NMF at \SI{28.66}{\milli\second}) and Huber Phase-Velocity \texttt{M1c} (\SI{1.90}{\milli\second}, $15.05\times$ speedup) alongside \texttt{FrameDoppler} \texttt{M1b} (\SI{3.15}{\milli\second}, $9.09\times$) and \texttt{Diff-MS-HPSS} \texttt{M4} (\SI{10.80}{\milli\second}, $2.65\times$) outpace iterative NMF cleanly while fixed HPSS \texttt{M3} achieves the lowest memoryless error on \texttt{All 1Hz} (\SI{7.817}{\bpm}) and \texttt{All Trig -10s} (\SI{8.727}{\bpm}). Pairing NMF with \texttt{FilterSafe-8} (\texttt{M2b}, \SI{7.079}{\bpm}) improves significantly over \texttt{R0} overall ($p_{\mathrm{pat,Holm}}=0.034$), yet HPSS-based trackers remain stronger across all three NMF strata.
+  \item \textbf{Dual-Reference Trade-Off Between Unthresholded (\texttt{M5}/\texttt{M6}) and Doppler-Gated (\texttt{M7}/\texttt{M8}/\texttt{M9}) Tracking:} On \SI{1}{\hertz} monitor trends across \texttt{All Valid}, unthresholded coasting \texttt{M6} and \texttt{M5} attain the lowest \SI{1}{\hertz} error (\SI{6.358}{} and \SI{6.384}{\bpm}, $11/11$ infant wins, $p_{\mathrm{pat,Holm}}=0.0127$ over \texttt{R0}), followed by unified \texttt{M9} (\SI{6.735}{\bpm}), agile \texttt{M7} (\SI{6.753}{\bpm}), \texttt{M3b} (\SI{6.849}{\bpm}), and dead-zone \texttt{M8} (\SI{6.883}{\bpm}, all $p_{\mathrm{pat,Holm}}=0.0127$ vs.\ \texttt{R0}). Crucially, evaluating on physical lag-aligned \texttt{Trig -10 s} breath triggers inside \texttt{Heavy-RBM} reverses this ranking: \textbf{\texttt{M9} achieves the lowest physical trigger error across all $14$ models} (\SI{8.544}{\bpm} sess, \SI{9.241}{\bpm} pool, $10/11$ infants, $p_{\mathrm{pat,Holm}}=0.0234$) and agile \texttt{M7} (\SI{8.750}{\bpm}) preserves $11/11$-infant Holm significance ($p_{\mathrm{pat,Holm}}=0.0127$), whereas \texttt{M5}/\texttt{M6} lose Holm significance on \texttt{Heavy-RBM} triggers ($p_{\mathrm{pat,Holm}}=0.336$ / $0.711$, confirming that their large \SI{1}{\hertz} gain stems partly from smoothing sluggish monitor ramps during quiet low-SNR intervals).
+  \item \textbf{Human-Observed \texttt{annotations.pdf} Strata:} Across Table~\ref{tab:ch7_b5a_annotations}, agile \texttt{M7} achieves the lowest equal-session RMSE during active \texttt{Infant\_Movement} ($N=694$, \SI{7.665}{\bpm} vs.\ \SI{7.790}{\bpm} \texttt{FS8} and \SI{8.705}{\bpm} \texttt{R0}), while unified \texttt{M9} achieves the lowest error during \texttt{Twin\_Interference} ($N=340$, \SI{8.412}{\bpm} sess, \SI{9.355}{\bpm} pool vs.\ \SI{8.943}{\bpm} \texttt{FS8}), and \texttt{M5}/\texttt{M6} minimize \SI{1}{\hertz} error during \texttt{Clinical\_Quiet} ($N=5{,}424$, \SI{6.268}{} / \SI{6.235}{\bpm}) and \texttt{Care\_Intervention} ($N=149$, \SI{3.699}{} / \SI{3.660}{\bpm}).
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \scriptsize
+  \setlength{\tabcolsep}{2.4pt}
+  \caption{Benchmark~5A stratified $11$-infant LOPO performance across all $14$ Stage~5v2 models on \texttt{pool30\_sync} ($S=28$, $6{,}640$ valid windows; \texttt{Heavy-RBM} $N=1{,}343$, \texttt{Minimal-Move} $N=5{,}297$; $13$-way Holm $p_{\mathrm{H}}$ vs.\ \texttt{M3} (\texttt{R0}); zero \texttt{Trig} tuning).}
+  \label{tab:ch7_b5a_lopo}
+  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}X r rrrrr rrrr@{}}
+    \toprule
+     & & \multicolumn{5}{c}{\textbf{\SI{1}{\hertz} Monitor Trend}} & \multicolumn{4}{c}{\textbf{\texttt{Trig -10 s} Breath Triggers}} \\
+    \cmidrule(lr){3-7}\cmidrule(lr){8-11}
+    Model & $p$ & All S & Hvy S & Hvy P & Min S & $p_{\mathrm{H}}$ & All S & Hvy S & Hvy P & $p_{\mathrm{H}}$ (All/Hvy) \\
+    \midrule
+    \texttt{M0 Raw} & 0 & 8.172 & 8.720 & 9.005 & 7.946 & 1.000 & 9.310 & 10.279 & 10.196 & 0.961 / 1.000 \\
+    \texttt{M1 VelGate} & 0 & 8.163 & 8.466 & 8.954 & 7.585 & 1.000 & 9.192 & 9.930 & 10.333 & 0.492 / 1.000 \\
+    \texttt{M1c HuberVel} & 0 & 7.946 & 8.601 & 9.235 & 7.649 & 1.000 & 9.110 & 10.038 & 10.218 & 0.961 / 1.000 \\
+    \texttt{M2 NMF} & 0 & 8.074 & 8.853 & 9.510 & 7.039 & 0.885 & 9.067 & 10.034 & 10.439 & 0.322 / 0.123 \\
+    \texttt{M1b FrmDop} & 2 & 7.997 & 8.652 & 9.061 & 7.347 & 1.000 & 8.987 & 9.877 & 9.945 & 0.961 / 1.000 \\
+    \texttt{M4 Diff-MS} & 5 & 7.952 & 8.543 & 9.131 & 7.114 & 1.000 & 9.000 & 9.899 & 10.043 & 0.415 / 1.000 \\
+    \texttt{M3 HPSS (R0)} & 0 & 7.817 & 8.269 & 9.108 & 7.098 & ref & 8.727 & 9.545 & 9.981 & ref \\
+    \midrule
+    \texttt{M2b NMF+FS8} & 8 & 7.079 & 7.901 & 8.521 & 6.221 & 0.034 & 8.338 & 9.310 & 9.731 & 0.078 / 1.000 \\
+    \texttt{M3b FS8 (R2e)} & 8 & 6.849 & 7.391 & 8.183 & 6.310 & 0.013 & 8.063 & 8.895 & 9.326 & 0.013 / 0.054 \\
+    \texttt{M5 Coast-9} & 9 & 6.384 & 6.908 & 8.072 & 5.944 & 0.013 & \textbf{7.990} & 8.748 & 9.521 & 0.026 / 0.336 \\
+    \texttt{M6 Coast-14} & 14 & \textbf{6.358} & \textbf{6.900} & 8.137 & \textbf{5.905} & 0.013 & 7.992 & 8.766 & 9.645 & 0.130 / 0.711 \\
+    \texttt{M7 Agile-10} & 10 & 6.753 & 7.227 & 8.150 & 6.200 & 0.013 & 7.992 & 8.750 & 9.281 & \textbf{0.013} / \textbf{0.013} \\
+    \texttt{M8 DZ-Coast-11} & 11 & 6.883 & 7.180 & 8.222 & 6.390 & 0.013 & 8.142 & 8.626 & 9.286 & 0.013 / 0.098 \\
+    \texttt{M9 Unified-14} & 14 & 6.735 & 7.005 & \textbf{8.046} & 6.305 & 0.013 & 8.044 & \textbf{8.544} & \textbf{9.241} & 0.013 / \textbf{0.023} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \scriptsize
+  \setlength{\tabcolsep}{3.0pt}
+  \caption{Benchmark~5A LOPO \SI{1}{\hertz} RMSE (\si{\bpm}, equal-session / pooled) stratified by independent human bedside labels from \texttt{beltrao\_data/annotations.pdf}.}
+  \label{tab:ch7_b5a_annotations}
+  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}X rrrrr@{}}
+    \toprule
+    Model & Quiet ($N{=}5{,}424$) & Infant Move ($N{=}694$) & Care Interv. ($N{=}149$) & Twin ($N{=}340$) & Any Event ($N{=}1{,}216$) \\
+    \midrule
+    \texttt{M0 Raw} & 7.988 / 7.620 & 9.124 / 10.239 & 5.860 / 6.423 & 9.578 / 9.628 & 8.666 / 9.609 \\
+    \texttt{M1c HuberVel} & 7.877 / 7.844 & 8.540 / 10.083 & 5.235 / 5.811 & 9.410 / 10.965 & 8.059 / 9.722 \\
+    \texttt{M2 NMF} & 7.752 / 7.662 & 9.693 / 10.393 & 4.980 / 5.381 & 9.603 / 11.221 & 9.006 / 10.025 \\
+    \texttt{M3 HPSS (R0)} & 7.706 / 7.607 & 8.705 / 9.704 & 5.305 / 5.633 & 9.041 / 10.492 & 8.241 / 9.418 \\
+    \texttt{M3b FS8 (R2e)} & 6.714 / 6.793 & 7.790 / 8.794 & 4.329 / 4.830 & 8.943 / 10.218 & 7.465 / 8.724 \\
+    \texttt{M5 Coast-9} & 6.268 / 6.597 & 7.794 / 8.964 & 3.699 / 4.273 & 8.633 / 9.952 & \textbf{7.246} / 8.737 \\
+    \texttt{M6 Coast-14} & \textbf{6.235} / \textbf{6.583} & 7.834 / 9.057 & \textbf{3.660} / \textbf{4.266} & 8.574 / 9.873 & 7.286 / 8.781 \\
+    \texttt{M7 Agile-10} & 6.634 / 6.761 & \textbf{7.665} / \textbf{8.758} & 4.356 / 4.853 & 8.523 / 9.898 & 7.364 / 8.608 \\
+    \texttt{M8 DZ-Coast-11} & 6.549 / 6.708 & 8.298 / 9.209 & 4.547 / 4.894 & 8.596 / 9.700 & 7.950 / 8.843 \\
+    \texttt{M9 Unified-14} & 6.439 / 6.645 & 7.885 / 8.969 & 4.460 / 4.863 & \textbf{8.412} / \textbf{9.355} & 7.570 / \textbf{8.591} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\textwidth]{stage5_rbm_separation_and_sar_transfer}
+  \caption[Stage~5v2 Ground-Truth Alignment and Stratified NICU Benchmarks]{\raggedright Stage~5v2 ground-truth timestamp alignment and stratified NICU separation benchmarks. Panel~(a) verifies sub-second alignment between \texttt{beltrao\_data/annotations.pdf} in Session~\texttt{7.3} (\texttt{fasten O2-Sensor}, \SIrange{170}{195}{\second}) and causal $[3.0,7.5]\,\mathrm{Hz}$ Doppler energy $r_{\mathrm{hf}}(t)$ (peaking at $0.273$, $4.51\times$ quiet enrichment). Panel~(b) contrasts equal-session \SI{1}{\hertz} RMSE across \texttt{Clinical\_\allowbreak Quiet}, \texttt{Infant\_\allowbreak Movement}, and \texttt{Twin\_\allowbreak Interference} strata alongside CPU filter runtimes (\SI{1.90}{\milli\second} HuberVel, \SI{4.13}{\milli\second} fixed HPSS vs.\ \SI{28.66}{\milli\second} NMF).}
+  \label{fig:ch7_rbm_sar}
+\end{figure}
+
+\subsection{Benchmark 5B: Ungated NICU RBM Blackouts and Annotated Episode Stability}
+
+Evaluating continuous causal trajectories across all $20{,}531$ windows exposes how models behave \emph{inside} both the $175$ anchor-bracketed impedance-saturated bursts ($11/11$ infants) and the $27$ anchor-bracketed \texttt{annotations.pdf} clinical movement/care episodes ($7$ infants: $19$ saturated + $8$ unsaturated; Table~\ref{tab:ch7_b5b_ungated} and Figure~\ref{fig:ch7_rbm_coasting}(a)). Automatic gating responds smoothly across movement intensity: mean $g_{\mathrm{M6}}$ drops from $0.098$ (\texttt{clean}) to $0.073$ (\texttt{heavy valid}) and $0.052$ (\texttt{saturated}), whereas dead-zone $g_{\mathrm{M8}}$ ($g_{\mathrm{M9}}$) preserves $0.802$ ($0.811$) emissions on clean windows before engaging cleanly down to $0.457$ ($0.471$) during saturated motion.
+
+Across the $175$ impedance-saturated blackouts, \texttt{M5}/\texttt{M6} slash burst excursion RMS from \SI{8.618}{\bpm} (\texttt{Raw}) and \SI{7.827}{\bpm} (\texttt{R0}) and \SI{6.689}{\bpm} (\texttt{FS8}) to \SI{6.014}{\bpm} (\texttt{M5}, $p_{\mathrm{pat}}=0.00488$ vs.\ \texttt{FS8}) and \SI{5.948}{\bpm} (\texttt{M6}, $10/11$ infants vs.\ \texttt{FS8}, $p_{\mathrm{pat}}=0.00195$; $11/11$ vs.\ \texttt{R0}, $p_{\mathrm{pat}}=0.00098$), halving extreme $>\SI{15}{\bpm}$ excursions ($7.20\%\to 3.46\%$). Notably, \texttt{M9} improves burst stability over \texttt{FS8} in $9/11$ infants (\SI{6.584}{\bpm}, $p_{\mathrm{pat}}=0.0830$; \SI{8.87}{\second} recovery) and \texttt{M7} delivers the fastest HMM re-acquisition among filtered trackers (\SI{8.51}{\second} vs.\ \SIrange{9.66}{9.92}{\second} for \texttt{M5}/\texttt{M6}). Across the $27$ human-annotated episodes, \texttt{M5}/\texttt{M6} likewise cut episode RMS from \SI{9.143}{\bpm} (\texttt{FS8}) to \SI{7.632}{} / \SI{7.559}{\bpm} overall and from \SI{8.867}{} to \SI{6.921}{} / \SI{6.855}{\bpm} on the $8$ unsaturated episodes, while \texttt{M8}/\texttt{M9} improve both metrics over \texttt{FS8} without altering clean recovery time (\SI{4.50}{\second}).
+
+\begin{table}[htbp]
+  \centering
+  \scriptsize
+  \setlength{\tabcolsep}{2.4pt}
+  \caption{Benchmark~5B real NICU blackout excursion and post-burst recovery across all $14$ Stage~5v2 models on $175$ anchor-bracketed saturated bursts ($11/11$ infants) and $27$ anchor-bracketed \texttt{annotations.pdf} episodes ($19$ saturated / $8$ unsaturated).}
+  \label{tab:ch7_b5b_ungated}
+  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}X rrrrr cc@{}}
+    \toprule
+    Model & Sat.\ RMS (Ep/Pat) & Peak & $>\SI{15}{\bpm}$ & Jitter & Rec.\ $\le\SI{5}{\bpm}$ & Ann.\ $27$ All/Unsat \\
+    \midrule
+    \texttt{M0 Raw} & 8.618 / 9.681 & 16.590 & 14.09\% & 3.45 & \SI{7.05}{\second} & 11.116 / 12.463 \\
+    \texttt{M1 VelGate} & 8.204 / 9.279 & 15.532 & 12.41\% & 3.41 & \textbf{\SI{6.56}{\second}} & 10.916 / 11.634 \\
+    \texttt{M1c HuberVel} & 8.229 / 9.333 & 16.190 & 11.38\% & 3.29 & \SI{7.98}{\second} & 10.391 / 11.156 \\
+    \texttt{M2 NMF} & 7.771 / 7.749 & 15.660 & 9.67\% & 3.60 & \SI{8.08}{\second} & 10.655 / 9.378 \\
+    \texttt{M1b FrmDop} & 7.984 / 8.642 & 15.409 & 11.14\% & 3.17 & \SI{7.99}{\second} & 10.911 / 9.983 \\
+    \texttt{M4 Diff-MS} & 7.714 / 8.044 & 14.977 & 9.63\% & 3.30 & \SI{7.84}{\second} & 10.257 / 9.949 \\
+    \texttt{M3 HPSS (R0)} & 7.827 / 8.342 & 15.126 & 10.41\% & 3.27 & \SI{7.30}{\second} & 10.364 / 10.023 \\
+    \midrule
+    \texttt{M2b NMF+FS8} & 6.674 / 6.671 & 11.646 & 6.76\% & 1.29 & \SI{8.95}{\second} & 9.301 / 8.183 \\
+    \texttt{M3b FS8 (R2e)} & 6.689 / 7.031 & 11.240 & 7.20\% & 1.14 & \SI{8.97}{\second} & 9.143 / 8.867 \\
+    \texttt{M5 Coast-9} & 6.014 / 6.193 & 9.265 & 3.67\% & \textbf{0.53} & \SI{9.92}{\second} & 7.632 / 6.921 \\
+    \texttt{M6 Coast-14} & \textbf{5.948} / \textbf{6.158} & \textbf{9.183} & \textbf{3.46\%} & \textbf{0.53} & \SI{9.66}{\second} & \textbf{7.559} / \textbf{6.855} \\
+    \texttt{M7 Agile-10} & 6.683 / 7.014 & 11.457 & 7.32\% & 1.25 & \SI{8.51}{\second} & 9.091 / 8.685 \\
+    \texttt{M8 DZ-Coast-11} & 6.770 / 7.140 & 11.125 & 7.53\% & 1.07 & \SI{9.34}{\second} & 8.846 / 8.120 \\
+    \texttt{M9 Unified-14} & 6.584 / 6.924 & 10.710 & 7.30\% & 0.97 & \SI{8.87}{\second} & 8.776 / 8.145 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Benchmark 5C: Supervised Annotated-RBM Detection and Pause-Safe Triage}
+
+Table~\ref{tab:ch7_triage} and Figure~\ref{fig:ch7_rbm_coasting}(b) benchmark RBM alarm discriminators against independent \texttt{annotations.pdf} ground truth ($\ge 20\%$ window overlap: $n_{\mathrm{pos}}=5{,}732$ active RBM vs.\ $n_{\mathrm{neg}}=12{,}902$ \texttt{Clinical\_Quiet}, vs.\ $n_{\mathrm{neg}}=1{,}136$ \texttt{Quiet\_Apnea $>5\,\mathrm{s}$}, and $n_{\mathrm{pos}}=495$ \texttt{Direct\_Bedside\_Intervention}) alongside empirical $80\%$-coverage pause rejection ($\mathrm{RR}_{80}$):
+\begin{itemize}\emergencystretch=2em
+  \item \textbf{Superior Physical Motion vs.\ Pause Discrimination:} On \texttt{Active\_\allowbreak RBM} vs.\ \texttt{Clinical\_\allowbreak Quiet}, the causal product $r_P(t)\,r_{\mathrm{hf}}(t)$ reaches $0.7553$ AUROC ($0.5379$ AUPRC) and standalone $r_{\mathrm{hf}}$ reaches $0.7456$ ($0.5264$ AUPRC), far surpassing passband $r_P$ ($0.7100$), \texttt{NMF HeavyRBM} ($0.5961$), and Stage~3 \texttt{U6b\_\allowbreak R2e} ($0.5705$). Critically, when distinguishing active movement from quiet apnea pauses ($\text{>\SI{5}{\second}}$), $r_P\,r_{\mathrm{hf}}$ achieves \textbf{0.8383 AUROC (0.9578 AUPRC)} ($r_{\mathrm{hf}}$ $0.8350$) versus $0.7437$ for passband $r_P$ and $0.6906$ for NMF---and $r_{\mathrm{hf}}$ attains $0.6156$ AUROC ($r_P r_{\mathrm{hf}}$ $0.5987$) for \texttt{Direct\_\allowbreak Bedside\_\allowbreak Intervention}.
+  \item \textbf{Pause-Safety Validation:} Only \texttt{Decoupled\_\allowbreak PauseSafe\_\allowbreak R2e\_\allowbreak DopplerTriage} Eq.~\eqref{eq:ch7_decoupled_triage} passes both pooled and within-session $\le 1.15\times$ pause-safety gates ($\mathrm{RR}_{80}=1.0453\times / 0.9600\times$) while lifting \texttt{State 1 (Active RBM)} flags monotonically from $6.3\%$ (\texttt{Clean}) to $13.8\%$ (\texttt{Heavy-RBM}) and $30.0\%$ (\texttt{Saturated RBM}). Dead-zone \texttt{Native M8/M9} posterior uncertainty cuts naive \texttt{M5}/\texttt{M6}'s pooled pause violation dramatically ($1.7877\times/1.6845\times \to 1.2826\times/1.2451\times$) and satisfies within-session safety ($1.1386\times \le 1.15\times$), while decoupled Doppler triage remains strictly safest across infants.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \scriptsize
+  \setlength{\tabcolsep}{2.6pt}
+  \caption{Benchmark~5C supervised \texttt{annotations.pdf} RBM detection AUROC (Active RBM $\ge 20\%$ vs.\ \texttt{Clinical\_Quiet}, vs.\ \texttt{Quiet\_Apnea} $>\SI{5}{\second}$, and \texttt{Direct\_Bedside}) alongside empirical $80\%$ quiet-pause rejection ratios ($\mathrm{RR}_{80}$).}
+  \label{tab:ch7_triage}
+  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}X r c ccc@{}}
+    \toprule
+    Detector / Triage Score & $\mathrm{RR}_{80}$ (Pool / Sess) & Safe ($\le 1.15\times$) & RBM vs Quiet & RBM vs Pause & Bedside Interv. \\
+    \midrule
+    \texttt{Naive M5 Coasting Post.} & $1.7877\times / 1.2062\times$ & No / No & --- (0.7681 Sat) & --- & --- \\
+    \texttt{Naive M6 Coasting Post.} & $1.6845\times / 1.1564\times$ & No / No & --- (0.7695 Sat) & --- & --- \\
+    \texttt{NMF HeavyRBM Flag} & --- & --- & 0.5961 & 0.6906 & 0.5778 \\
+    \texttt{Passband r\_P} & --- & --- & 0.7100 & 0.7437 & 0.5319 \\
+    \texttt{Doppler r\_hf [3.0,7.5] Hz} & --- & --- & 0.7456 & 0.8350 & \textbf{0.6156} \\
+    \texttt{Standalone Product r\_P * r\_hf} & $1.2405\times / 1.0053\times$ & No / Yes & \textbf{0.7553} & \textbf{0.8383} & 0.5987 \\
+    \texttt{Native M8 DZ Posterior SD} & $1.2826\times / 1.1386\times$ & No / Yes & 0.6462 & 0.7089 & 0.4954 \\
+    \texttt{Native M9 Unif. Posterior SD} & $1.2451\times / 1.1386\times$ & No / Yes & 0.6404 & 0.7181 & 0.4939 \\
+    \texttt{Decoupled R2e+Doppler} & \textbf{1.0453}$\times$ / \textbf{0.9600}$\times$ & \textbf{Yes / Yes} & 0.6653 & 0.7125 & 0.5561 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\textwidth]{stage5_ungated_coasting_and_triage}
+  \caption[Benchmark~5B Ungated NICU Trace and Benchmark~5C Clinical Triage]{\raggedright Benchmark~5B real ungated NICU blackout trajectory and Benchmark~5C clinical triage. Panel~(a) displays continuous causal trajectories across impedance-saturated windows (shaded) in Session~\texttt{8.3}, contrasting memoryless \texttt{R0}, \texttt{FS8}, smooth \texttt{M6} coasting, and agile/dead-zone \texttt{M9}. Panel~(b) shows supervised RBM vs.\ \texttt{Clinical\_\allowbreak Quiet} and \texttt{Quiet\_\allowbreak Apnea} ($>\SI{5}{\second}$) AUROCs against \texttt{annotations.pdf} alongside empirical $80\%$ pause rejection ratios ($\mathrm{RR}_{80}\le 1.15\times$ safety bound).}
+  \label{fig:ch7_rbm_coasting}
+\end{figure}
+
+\subsection{Benchmark 5D: Annotated-Burst Zero-Touch \SI{24.2}{\giga\hertz} RF-Phase Phantom Transfer}
+
+Evaluating all $14$ frozen NICU models zero-touch across all $14$ in-band \texttt{gleichauf2024} hardware scenarios multiplied by $14$ annotated NICU RBM phase bursts ($7~\mathrm{SAR}\times 3~\text{durations}=294$ traces, $13{,}524$ windows, Table~\ref{tab:ch7_b5c_phantom} and Figure~\ref{fig:ch7_rf_phantom}) delivers Stage~5v2's sharpest physical validation:
+\begin{enumerate}\emergencystretch=2em
+  \item \textbf{Elimination of the Clean-Phantom Coasting Precision Tax:} On uncorrupted hardware ($\mathrm{SAR}=+\infty$), \texttt{M8} (\SI{0.0227}{\bpm}) and \texttt{M9} (\SI{0.0275}{\bpm}) match uncoasted \texttt{M3b FS8} (\SI{0.0200}{\bpm}) and \texttt{M0} (\SI{0.0220}{\bpm}) directly because dead-zone threshold Eq.~\eqref{eq:ch7_deadzone_gate} keeps $g_t^{\mathrm{DZ}}\equiv 1.0$, completely eliminating the \SIrange{0.189}{0.204}{\bpm} precision tax suffered by unthresholded \texttt{M5}/\texttt{M6}.
+  \item \textbf{$10\times$ Severe Sustained-Burst Error Reduction and Zero Recovery Lag:} While short unit-modulus phase bursts ($D\le \SI{8}{\second}$) keep errors $\le\SI{0.09}{\bpm}$ for \texttt{M0}--\texttt{M4} and \texttt{M9} down to $\mathrm{SAR}=\SI{-15}{\decibel}$, sustained bursts crossing the $50\%$ window threshold ($D=\SI{16}{\second}$) break fixed median filters (\texttt{M3} \SI{1.619}{}/\SI{2.021}{\bpm}, \texttt{FS8} \SI{1.239}{}/\SI{1.556}{\bpm}, \texttt{M5}/\texttt{M6} \SIrange{1.359}{1.531}{\bpm} with \SIrange{2.00}{4.36}{\second} recovery lag at $\mathrm{SAR}=\SI{-15}{}/\SI{-20}{\decibel}$). Conversely, frame-Doppler excision \texttt{M1b} (\SI{0.106}{}/\SI{0.334}{\bpm}), dead-zone \texttt{M8} (\SI{0.293}{}/\SI{0.158}{\bpm}), and unified \texttt{M9} (\SI{0.255}{}/\SI{0.144}{\bpm}) excise or gate the corrupted frames cleanly, reducing severe $-20\,\mathrm{dB}, D=\SI{16}{\second}$ burst RMSE by \textbf{$10.8\times$} (\SI{1.556}{\bpm} $\to$ \SI{0.144}{\bpm}) and cutting post-burst recovery lag from \SIrange{2.07}{4.36}{\second} down to \textbf{\SI{0.00}{\second}}.
+\end{enumerate}
+
+\begin{table}[htbp]
+  \centering
+  \scriptsize
+  \setlength{\tabcolsep}{2.4pt}
+  \caption{\raggedright Benchmark~5D zero-touch \SI{24.2}{\giga\hertz} multiplicative RF-phase hybrid phantom RMSE (\si{\bpm}, mean across $14$ in-band \texttt{gleichauf2024} scenarios seeded with $14$ \texttt{annotations.pdf} bursts). \texttt{Rec2s}: recovery $\le\SI{2}{\bpm}$ at $D=\SI{16}{\second}, \mathrm{SAR}=\SI{-20}{\decibel}$.}
+  \label{tab:ch7_b5c_phantom}
+  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}X r rr rrrr@{}}
+    \toprule
+    Model & Clean ($+\infty$) & Add ($-15,8\mathrm{s}$) & Mult ($-15,8\mathrm{s}$) & $16\mathrm{s}\;(-5)$ & $16\mathrm{s}\;(-15)$ & $16\mathrm{s}\;(-20)$ & Rec2s ($-20$) \\
+    \midrule
+    \texttt{M0 Raw} & 0.0220 & 0.949 & 0.042 & 0.906 & 0.597 & 1.137 & \SI{0.57}{\second} \\
+    \texttt{M1 VelGate} & 0.0220 & 0.137 & \textbf{0.039} & 0.910 & 0.570 & 1.095 & \SI{0.57}{\second} \\
+    \texttt{M1c HuberVel} & 0.0283 & 2.735 & 0.047 & 0.611 & 0.691 & 1.651 & \SI{2.50}{\second} \\
+    \texttt{M2 NMF} & 0.0273 & \textbf{0.065} & 0.040 & 0.499 & 0.843 & 1.694 & \SI{0.50}{\second} \\
+    \texttt{M1b FrmDop} & 0.0300 & 0.321 & 0.051 & \textbf{0.209} & \textbf{0.106} & 0.334 & \textbf{\SI{0.00}{\second}} \\
+    \texttt{M4 Diff-MS} & 0.0293 & 0.104 & 0.076 & 0.985 & 2.437 & 2.572 & \SI{3.36}{\second} \\
+    \texttt{M3 HPSS (R0)} & 0.0289 & 0.124 & 0.086 & 0.986 & 1.619 & 2.021 & \SI{2.07}{\second} \\
+    \midrule
+    \texttt{M2b NMF+FS8} & 0.1037 & 0.104 & 0.076 & 0.325 & 0.453 & 1.017 & \textbf{\SI{0.00}{\second}} \\
+    \texttt{M3b FS8 (R2e)} & \textbf{0.0200} & 0.069 & 0.056 & 0.454 & 1.239 & 1.556 & \SI{2.07}{\second} \\
+    \texttt{M5 Coast-9} & 0.2041 & 0.551 & 0.341 & 0.914 & 1.383 & 1.531 & \SI{4.36}{\second} \\
+    \texttt{M6 Coast-14} & 0.1891 & 0.501 & 0.327 & 0.885 & 1.359 & 1.501 & \SI{4.36}{\second} \\
+    \texttt{M7 Agile-10} & 0.0316 & 0.113 & 0.149 & 0.485 & 1.207 & 1.396 & \SI{2.00}{\second} \\
+    \texttt{M8 DZ-Coast-11} & 0.0227 & 0.128 & 0.140 & 0.391 & 0.293 & 0.158 & \textbf{\SI{0.00}{\second}} \\
+    \texttt{M9 Unified-14} & 0.0275 & 0.105 & 0.088 & 0.291 & 0.255 & \textbf{0.144} & \textbf{\SI{0.00}{\second}} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\textwidth]{stage5_rf_phase_phantom_transfer}
+  \caption[Benchmark~5D Annotated-Burst \SI{24.2}{\giga\hertz} RF-Phase Phantom Transfer]{\raggedright Benchmark~5D annotated-burst zero-touch \SI{24.2}{\giga\hertz} RF-phase hybrid phantom transfer across $14$ in-band \texttt{gleichauf2024} scenarios. Panel~(a) contrasts clean stationary precision ($\mathrm{SAR}=+\infty$, \texttt{M8}/\texttt{M9} at \SI{0.023}{}/\SI{0.028}{\bpm} eliminating \texttt{M5}/\texttt{M6}'s \SI{0.19}{\bpm} tax) against sustained severe $D=\SI{16}{\second}$ bursts ($\mathrm{SAR}\in[-20,+10]\,\mathrm{dB}$). Panel~(b) compares severe $-20\,\mathrm{dB}, \SI{16}{\second}$ burst RMSE and post-burst recovery latency, where \texttt{M8}/\texttt{M9} cut error by $>10\times$ with \SI{0.00}{\second} recovery lag.}
+  \label{fig:ch7_rf_phantom}
+\end{figure}
+
+\section{Independent Audit, Dual-Regime Interpretation, and Claim Boundaries}
+\label{sec:ch7_audit_summary}
+
+An independent zero-shared-code auditor (\texttt{audit\_\allowbreak stage5\_\allowbreak rbm.py}, schema \texttt{stage5-\allowbreak godmode-\allowbreak audit-\allowbreak v2}) passed all $8/8$ Stage~5v2 verification gates (\texttt{all\_\allowbreak passed: true}):
+\begin{itemize}\emergencystretch=2em
+  \item \textbf{Gate~1 (Immutability \& Cross-Stage Parity):} $154/154$ \texttt{v1} baseline hashes, $49/49$ \texttt{gleichauf2024} hashes, $113/113$ Stages~0--4 freeze hashes, \texttt{frozen\_stage4\_models.npz}, \texttt{frozen\_stage5\_rbm\_models.npz} (\texttt{7653ee54...}), and exact $\SI{0.0}{\bpm}$ parity for \texttt{M3==R0} and \texttt{M3b==R2e}.
+  \item \textbf{Gates~2--4 (Exact Calculus, Symmetries \& Causality):} Analytical vs.\ central finite-difference BPTT gradient errors $\le \num{3.81e-8}$ across all seven parameterized models (\texttt{M4} $\le\num{1.01e-8}$, \texttt{M5} $\le\num{1.25e-8}$, \texttt{M6} $\le\num{1.21e-8}$, \texttt{M1b} $\le\num{1.24e-8}$, \texttt{M7} $\le\num{2.56e-8}$, \texttt{M8} $\le\num{3.81e-8}$, \texttt{M9} $\le\num{1.21e-8}$); $\pmb{\psi}_0$ Wiener mask identity $\le\num{2.22e-16}$; linear synthesis/PSD parity $\le\num{2.10e-12}$; frame-basis parity $\le\num{8.44e-15}$; $SO(2)\times\mathbb{R}_{>0}$ invariance $\le\num{8.44e-15}$ (\texttt{M1c} $\num{0.0}$); $r_P=1.0$ Markov prior coasting $\num{0.0}$; $\eta=0$ exact \texttt{R2e} reduction $\num{0.0}$; and clean dead-zone gate identity \texttt{deadzone\_clean\_gate\_min = 1.0}.
+  \item \textbf{Gates~5--8 (Recomputation, Contracts \& \texttt{annotations.pdf}):} Clean-room recomputation matching Benchmarks~5A/5B ($\SI{0.0}{\bpm}$ diff across $175$ episodes), Benchmark~5D sentinel parity ($\le\num{3.50e-15}\,\mathrm{bpm}$), decoupled triage $\mathrm{RR}_{80}=1.0453\times \le 1.15\times$, strict RFC-8259 JSON, $11$-patient LOPO disjointness, plus Gate~8 verifying $36$-session / $262$-event \texttt{annotations.pdf} protocol parity and $4.51\times$ Session~\texttt{7.3} O2-sensor $r_{\mathrm{hf}}$ enrichment.
+\end{itemize}
+
+Collectively, Stage~5v2 establishes an honest dual-regime architectural synthesis at evidence level \texttt{L3+}/\texttt{L4}: (i)~on sluggish clinical \SI{1}{\hertz} monitor trends and $175$ impedance-saturated NICU blackouts—where $57.96\%$ of clinically quiet epochs also saturate wired leads—unthresholded passband coasting (\texttt{M5}/\texttt{M6}) achieves the lowest \SI{1}{\hertz} RMSE (\SI{6.358}{\bpm} overall, \SI{5.948}{\bpm} blackout RMS, $p_{\mathrm{pat}}=0.00195$ vs.\ \texttt{FS8}) at the expense of a \SI{0.19}{\bpm} clean-phantom precision tax and $1.68\text{--}1.79\times$ naive pause rejection; conversely, (ii)~pairing intra-window frame-Doppler excision, dual-horizon \SI{12}{\second} agile blending, and dead-zone out-of-band Doppler coasting (\texttt{M8}/\texttt{M9}) eliminates the clean-phantom precision tax (\SIrange{0.023}{0.028}{\bpm}), slashes severe $-20\,\mathrm{dB}, D=\SI{16}{\second}$ RF-phase burst error $>10\times$ (\SI{0.144}{\bpm}, \SI{0.00}{\second} recovery), wins physical \texttt{Heavy-RBM} breath triggers (\SI{8.544}{\bpm}, $p_{\mathrm{pat,Holm}}=0.0234$) and \texttt{Twin\_Interference} (\SI{8.412}{\bpm}), and discriminates active bedside motion from quiet apnea pauses at $0.8383$ AUROC when fused with decoupled triage ($\mathrm{RR}_{80}=1.0453\times \le 1.15\times$). Prospective clinical motion-adjudicated readiness (\texttt{L5}) remains bounded and unattained. Chapter~\ref{ch:discussion_conclusion} synthesizes these architectural, statistical, and safety boundaries across all five experimental stages.
+\par}

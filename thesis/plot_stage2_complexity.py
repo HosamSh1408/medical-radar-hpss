@@ -157,6 +157,14 @@ def plot_complexity_ladder(master: dict[str, Any]) -> list[str]:
     ax1.text(xs[-1], const_1hz - 0.14, r"$\mathrm{const}_{\mathrm{LOSO}}$ (1 Hz)", ha="right", va="top", fontsize=6.2, color=OKABE_ITO["blue"])
     ax1.text(xs[-1], const_tla + 0.10, r"$\mathrm{const}_{\mathrm{LOSO}}$ (Trig)", ha="right", va="bottom", fontsize=6.2, color=OKABE_ITO["green"])
 
+    # Overlay 204-param Equivariant Freq-CNN HMM (R2g) in both panels if available
+    r2g_ctl = master.get("equivariant_capacity_control_r2g")
+    if r2g_ctl is not None:
+        r2g_1hz = float(r2g_ctl["cohorts"]["pool30_sync"]["br_1hz_30s"]["metrics"]["rmse_sess"])
+        r2g_tla = float(r2g_ctl["cohorts"]["pool30_sync"]["br_trig_bpm_lag_aligned"]["metrics"]["rmse_sess"])
+        ax1.plot([4.5], [r2g_1hz], marker="*", linestyle="none", color=OKABE_ITO["blue"], ms=7.2, label="Equiv. CNN-204 (R2g)")
+        ax1.plot([4.5], [r2g_tla], marker="*", linestyle="none", color=OKABE_ITO["green"], ms=7.2)
+
     tick_lbls = ["0\nR0", "3\nR1a", "8\nR2e", "11\nR2a", "43\nR2b", "439\nR3c", "14.6k\nR3b", "15.8k\nR3a"]
     ax1.set_xticks(xs)
     ax1.set_xticklabels(tick_lbls, fontsize=6.3)
@@ -235,6 +243,21 @@ def plot_complexity_ladder(master: dict[str, Any]) -> list[str]:
         )
 
     ax2.axvline(1.0, color=OKABE_ITO["gray"], ls="--", lw=1.0, alpha=0.65)
+    if r2g_ctl is not None:
+        xr_g = float(r2g_ctl["pred_sd_ratio_trig_lag_aligned_pool30"])
+        yr_g = float(r2g_ctl["cohorts"]["pool30_sync"]["br_trig_bpm_lag_aligned"]["metrics"]["r_within_rmcorr"])
+        ax2.scatter([xr_g], [yr_g], color=OKABE_ITO["green"], marker="*", s=64, zorder=5)
+        ax2.annotate(
+            "R2g CNN-204",
+            xy=(xr_g, yr_g),
+            xytext=(10, -14),
+            textcoords="offset points",
+            fontsize=6.0,
+            ha="left",
+            va="top",
+            color=OKABE_ITO["green"],
+            arrowprops={"arrowstyle": "-", "lw": 0.55, "alpha": 0.5, "color": OKABE_ITO["green"]},
+        )
     ax2.set_xlabel(r"Physical Dynamic-Range Ratio $\overline{\mathrm{SD}}(\hat{f}_b) / \overline{\mathrm{SD}}(f^{\mathrm{ref}}_{\mathrm{T10}})$", fontsize=8.0)
     ax2.set_ylabel(r"$r_{\mathrm{within}}$ vs. $1024\,\mathrm{Hz}$ Trig ($-10\,\mathrm{s}$)")
     ax2.set_title("(b) Variance Collapse vs. Physical Tracking")

@@ -1,7 +1,7 @@
 # EXP-4 Stage 4 (`WP5`, `L4`) External Zero-Touch Generalization Report (`stage4-external-v1`)
 
-- **Git HEAD:** `681de7e` (`thesis/main`, Python `3.10.19`)
-- **Total Wall Time:** `5.5 s` | **Frozen Stage 3 Archive SHA-256:** `af33a83e157f7d2efb0f47e50c9544ee19bacb7da88ab0e0235ccead029cbcc4`
+- **Git HEAD:** `847127c` (`thesis/manuscript`, Python `3.10.19`)
+- **Total Wall Time:** `4.5 s` | **Frozen Stage 3 Archive SHA-256:** `ad33e2cc8091dc7e59dda840715be01e6e97b8d647e2f769ec8a17685ba4c682`
 - **Primary Parameterization:** `Full-Cohort K=11` (`Sensitivity: LOPO-Mean`) | **Strata Partition:** `14` In-Band (`>= 28.0 bpm`) + `6` Sub-Band/Skirt (`< 28.0 bpm`) = `20/20` scenarios (`100%` exhaustive)
 - **Locked Bandpass:** `64-tap zero-phase Kaiser FIR [0.30, 3.00] Hz (beta=6.5)` | **Hardware Difference:** `24.2 GHz (~2 kHz -> 16 Hz)` vs NICU `24.0 GHz (16 Hz)` (`0` external parameters adjusted)
 - **External 24.2 GHz E2E Causal `H5` $O(2)\times\mathbb{R}_{>0}$ Invariance (< 1e-6):** `PASS` (`max diff = 2.84e-14`; frozen `H0` `SO(2)xR+` max `2.84e-14`, `H0` Nyquist swap diag `2.58e-05`) | **Exact 0.0 Causality:** `PASS`
@@ -61,7 +61,7 @@
 | `U2_Posterior_SD` | `17.973 -> 1.006` | `-12.851` | `0.9995` (`0.0000`) | `0.6685` | `0.7432` | `0.024 vs 0.075` |
 | `U3_Spectral_Entropy_Clean` | `17.973 -> 1.014` | `-12.888` | `1.0000` (`0.0000`) | `0.9982` | `0.7459` | `0.363 vs 0.919` |
 | `U4_Spectral_Entropy_Raw` | `17.973 -> 0.345` | `-13.367` | `1.0000` (`0.0000`) | `0.7484` | `0.7494` | `0.366 vs 0.906` |
-| `U5_HQI_Harmonic_Deficit` | `17.973 -> 1.001` | `-12.929` | `1.0000` (`0.0000`) | `0.8552` | `0.4069` | `0.567 vs 0.860` |
+| `U5_HQI_Harmonic_Deficit` | `17.973 -> 1.001` | `-12.928` | `1.0000` (`0.0000`) | `0.9912` | `0.3281` | `0.271 vs 0.837` |
 | `U6a_ZeroTuned_Additive_SQI` | `17.973 -> 0.893` | `-12.941` | `1.0000` (`0.0000`) | `0.6687` | `0.7423` | `0.071 vs 0.220` |
 | `U6b_ZeroTuned_Geometric_SQI` | `17.973 -> 0.893` | `-12.796` | `0.9998` (`0.0000`) | `0.6686` | `0.7422` | `0.068 vs 0.261` |
 

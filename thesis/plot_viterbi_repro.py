@@ -74,24 +74,20 @@ def _save_fig_pair(fig: plt.Figure, stem: str) -> list[str]:
 
 
 def _select_best_repro_viterbi(master: dict[str, Any]) -> tuple[str, str]:
-    """Select the lowest-RMSE_sess reproducible Viterbi tracker on primary pool30_sync."""
+    """Select the lowest-RMSE_sess deterministic HPSS-backed Viterbi tracker on primary pool30_sync."""
     p30 = master["results"]["branch_neutral_raw_nls_lag"]["pool30_sync"]["methods"]
     candidates = [
         ("C1b_1D_Vit_HPSS", "1D Vit (HPSS)"),
         ("C1m_1D_Vit_HPSS_MatchedW05", "1D Vit w=0.5 (HPSS)"),
         ("C2b_1D_HQI_HPSS", "1D+HQI Vit (HPSS)"),
         ("C2m_1D_HQI_HPSS_MatchedW05", "1D+HQI w=0.5 (HPSS)"),
-        ("C3a_2D_JointVit_NMF", "2D Joint Vit (NMF)"),
         ("C3b_2D_JointVit_HPSS", "2D Joint Vit (HPSS)"),
-        ("C4a_2D_HarmNLS_Vit_NMF", "Harm-NLS 2D Vit (NMF)"),
         ("C4b_2D_HarmNLS_Vit_HPSS", "Harm-NLS 2D Vit (HPSS)"),
         ("C4c_1D_Anchored_HarmNLS_Vit_HPSS", "Anch-NLS 1D Vit (HPSS)"),
         ("C4d_2D_Anchored_HarmNLS_Vit_HPSS", "Anch-NLS 2D Vit (HPSS)"),
         ("C6a_LOPO_Cal_Vit_HPSS", "LOPO-Cal Vit (HPSS)"),
         ("C6b_LOPO_Cal_HarmNLS_HPSS", "LOPO-Cal Harm-NLS (HPSS)"),
-        ("C6c_LOPO_Cal_HarmNLS_NMF", "LOPO-Cal Harm-NLS (NMF)"),
         ("C6d_LOPO_Wide_AnchoredNLS_HPSS", "LOPO-Wide Anch-NLS (HPSS)"),
-        ("C6e_LOPO_Wide_AnchoredNLS_NMF", "LOPO-Wide Anch-NLS (NMF)"),
     ]
     avail = [item for item in candidates if item[0] in p30]
     best_k, best_lbl = min(avail, key=lambda item: p30[item[0]]["rmse_sess"])

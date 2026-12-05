@@ -149,8 +149,9 @@ def _clean_hqi_def(phi: np.ndarray) -> np.ndarray:
             continue
         idx = int(np.argmax(p1[t]))
         lo, hi = max(0, idx - 2), min(n_b, idx + 3)
-        fm = float(np.sum(p1[t, lo:hi])) + 0.5 * float(p2[t, idx])
-        bm = tot + 0.5 * float(np.max(ph[t])) + 1e-6
+        pk_sum = float(np.sum(p1[t, lo:hi]))
+        fm = pk_sum + 0.5 * float(p2[t, idx])
+        bm = max(0.0, tot - pk_sum) + 0.5 * float(np.max(ph[t])) + 1e-6
         hqi[t] = fm / (fm + bm)
     return np.clip(1.0 - np.clip(hqi, 0.0, 1.0), 0.0, 1.0)
 

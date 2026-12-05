@@ -1,0 +1,120 @@
+% =============================================================================
+% macros.tex -- Canonical Mathematical Notation Macros for M.Sc. Thesis
+% =============================================================================
+
+% --- Physical & Radar Front-End Parameters ---
+\providecommand{\speedLight}{c}
+\providecommand{\carrierFreq}{f_c}
+\providecommand{\radarLambda}{\lambda}
+\providecommand{\fsRadar}{f_s}
+\providecommand{\fsRefRaw}{f_{s,\mathrm{ref}}}
+\providecommand{\fsRefRate}{f_{s,\mathrm{rate}}}
+\providecommand{\nomRange}{d_0}
+\providecommand{\chestDisp}{d(t)}
+\providecommand{\chestDispResp}{d_{\mathrm{resp}}(t)}
+\providecommand{\chestDispCard}{d_{\mathrm{card}}(t)}
+\providecommand{\chestDispRBM}{d_{\mathrm{RBM}}(t)}
+\providecommand{\chestDispRaw}{d_{\mathrm{raw}}(t)}
+\providecommand{\chestDispEst}{\hat{d}(t)}
+\providecommand{\coarseFreq}{\hat{f}_{\mathrm{coarse}}}
+\providecommand{\phaseSig}{\phi(t)}
+\providecommand{\phaseZero}{\theta_0}
+\providecommand{\modIndex}{\beta_{\mathrm{mod}}}
+\providecommand{\besselJ}[2]{J_{#1}\!\left(#2\right)}
+\providecommand{\iqI}{b_I(t)}
+\providecommand{\iqQ}{b_Q(t)}
+\providecommand{\iqComplex}{z(t)}
+\providecommand{\iqGainImb}{g}
+\providecommand{\iqPhaseSkew}{\psi}
+\providecommand{\iqDcI}{c_I}
+\providecommand{\iqDcQ}{c_Q}
+\providecommand{\csdSignal}{x(t)}
+\providecommand{\csdClean}{\hat{x}(t)}
+\providecommand{\adPhase}{\hat{\phi}_{\mathrm{AD}}(t)}
+\providecommand{\dacmPhase}{\hat{\phi}_{\mathrm{DACM}}(t)}
+
+% --- Filtering, Windowing & STFT Decomposition ---
+\providecommand{\winSec}{W}
+\providecommand{\updateSec}{\Delta_{\mathrm{upd}}}
+\providecommand{\winSamples}{N_w}
+\providecommand{\bandLow}{f_{\mathrm{low}}}
+\providecommand{\bandHigh}{f_{\mathrm{high}}}
+\providecommand{\firTaps}{M_{\mathrm{FIR}}}
+\providecommand{\kaiserBeta}{\beta_{\mathrm{K}}}
+\providecommand{\stftWin}{N_{\mathrm{win}}}
+\providecommand{\stftHop}{H_{\mathrm{stft}}}
+\providecommand{\stftNfft}{N_{\mathrm{FFT}}}
+\providecommand{\stftComplex}{X[k,m]}
+\providecommand{\stftMag}{\lvert X[k,m] \rvert}
+\providecommand{\stftPhase}{\angle X[k,m]}
+\providecommand{\stftMagFilt}{\lvert \hat{X}[k,m] \rvert}
+
+% --- NMF Baseline & HPSS Masks ---
+\providecommand{\nmfRank}{K_{\mathrm{NMF}}}
+\providecommand{\nmfW}{\mathbf{W}}
+\providecommand{\nmfH}{\mathbf{H}}
+\providecommand{\hoyerSpar}{\sigma_{\mathrm{Hoyer}}}
+\providecommand{\rbmAlpha}{\alpha_{\mathrm{RBM}}}
+\providecommand{\rbmSparThresh}{\tau_{\mathrm{Hoyer}}}
+\providecommand{\nRemoved}{n_{\mathrm{rem}}}
+\providecommand{\hpssHarm}{S_H}
+\providecommand{\hpssPerc}{S_P}
+\providecommand{\hpssMask}{M_H}
+\providecommand{\hpssMaskBand}{M_{H,\mathrm{band}}}
+\providecommand{\hpssLenH}{L_H}
+\providecommand{\hpssLenP}{L_P}
+\providecommand{\hpssGamma}{\gamma}
+\providecommand{\hpssEps}{\varepsilon}
+\providecommand{\hpssMargin}{\beta_{\mathrm{sep}}}
+\providecommand{\hpssKeptFrac}{\kappa_{\mathrm{kept}}}
+
+% --- Harmonic Salience, Differentiable HMM & Tracking ---
+\providecommand{\psdFolded}{P(f)}
+\providecommand{\autocorrFn}{r_{\mathrm{ac}}[\tau]}
+\providecommand{\freqCoarse}{\hat{f}_{\mathrm{coarse}}}
+\providecommand{\nlsOrder}{L_k}
+\providecommand{\nlsRadius}{\Delta_{\mathrm{NLS}}}
+\providecommand{\nlsStep}{\delta_{\mathrm{NLS}}}
+\providecommand{\nlsCost}{\mathcal{J}_{\mathrm{NLS}}(f)}
+\providecommand{\brEst}{\hat{f}_b}
+\providecommand{\brRef}{f^{\mathrm{ref}}}
+\providecommand{\hqiScore}{\mathrm{HQI}}
+\providecommand{\viterbiState}{q}
+\providecommand{\viterbiEmit}{p_{\mathrm{emit}}}
+\providecommand{\viterbiTrans}{A_{q',q}}
+\providecommand{\brVit}{\hat{f}_b^{\mathrm{Vit}}}
+\providecommand{\salTensor}{\mathbf{\Phi}_t}
+\providecommand{\transMat}{\mathbf{T}}
+\providecommand{\hmmTheta}{\pmb{\theta}}
+
+% --- Synchronization, Selective Uncertainty & Conformal Calibration ---
+\providecommand{\syncLag}{\hat{\tau}_s}
+\providecommand{\satThresh}{\tau_{\mathrm{sat}}}
+\providecommand{\validMask}{v_{s,w}}
+\providecommand{\sqiScore}{\mathrm{SQI}_{s,w}}
+\providecommand{\covLevel}{c_{\mathrm{cov}}}
+\providecommand{\selRisk}{R(\covLevel)}
+\providecommand{\aurcMetric}{\mathrm{AURC}}
+\providecommand{\eaurcMetric}{\mathrm{E\text{-}AURC}}
+\providecommand{\augrcMetric}{\mathrm{AUGRC}}
+
+% --- Cohort Evaluation & Clustered Statistics ---
+\providecommand{\sessCount}{S}
+\providecommand{\winSetSess}{\mathcal{W}_s}
+\providecommand{\winErr}{e_{s,w}}
+\providecommand{\rmseSession}[1]{\mathrm{RMSE}_{#1}}
+\providecommand{\rmseSess}{\mathrm{RMSE}_{\mathrm{sess}}}
+\providecommand{\rmsePat}{\mathrm{RMSE}_{\mathrm{pat}}}
+\providecommand{\rmsePool}{\mathrm{RMSE}_{\mathrm{pool}}}
+\providecommand{\maeSess}{\mathrm{MAE}_{\mathrm{sess}}}
+\providecommand{\accTau}[1]{\mathrm{Acc}@#1}
+\providecommand{\rWithin}{r_{\mathrm{within}}}
+\providecommand{\rWithinSessMean}{\bar{r}_{\mathrm{within}}^{(\mathrm{sess})}}
+\providecommand{\baBias}{\hat{\mu}_d}
+\providecommand{\baLoaLo}{\mathrm{LoA}_{\mathrm{lo}}}
+\providecommand{\baLoaUp}{\mathrm{LoA}_{\mathrm{up}}}
+\providecommand{\pairedDelta}{\Delta_s}
+\providecommand{\tostMargin}{\Delta_{\mathrm{TOST}}}
+\providecommand{\constGlobal}{\mathrm{const}_{\mathrm{global}}}
+\providecommand{\constLoso}{\mathrm{const}_{\mathrm{LOSO}}}
+\providecommand{\oracleSd}{\overline{\mathrm{SD}}_{\mathrm{ref}}}

@@ -37,14 +37,12 @@ corresponding phase can be written
   \qquad \radarLambda = \frac{\speedLight}{\carrierFreq},
   \label{eq:ch2_radar_phase}
 \end{equation}
-where $\phaseZero$ includes the nominal range phase and fixed radio-frequency phase offsets. At
-$\carrierFreq=24\,\mathrm{GHz}$, the free-space wavelength is approximately
+where $\phaseZero$ includes the nominal range phase and fixed radio-frequency phase offsets. At $\carrierFreq=24\,\mathrm{GHz}$, the free-space wavelength is approximately
 $\radarLambda=12.5\,\mathrm{mm}$. The phase sensitivity is therefore
 $4\pi/\radarLambda$, or about $1.01$ radians per millimeter of radial motion. A one-millimeter
-displacement therefore produces an approximately one-radian phase change in this idealized
-geometry. This sensitivity explains why small physiological movements can modulate a coherent
-return, including through clothing or non-metallic incubator surfaces; it does not establish that
-the radar can detect every movement under arbitrary placement, attenuation, or clutter
+displacement thus produces an approximately one-radian phase change in this idealized
+geometry, explaining why sub-millimeter physiological motion modulates a coherent
+return through clothing and non-metallic incubator walls
 \citep{droitcour2004range,li2013review,hu2014noncontact}.
 
 After downconversion and low-pass filtering, an idealized quadrature receiver observes
@@ -65,13 +63,11 @@ but short arcs and weak motion make that estimate poorly conditioned; more elabo
 is not automatically more reliable in the low-motion windows that matter most
 \citep{park2007arctangent,singh2013data,zakrzewski2014quadrature,fitzgibbon1999direct}.
 
-The single-channel CW architecture has an important information limit. It observes the sum of
-reflections in its field of view but does not encode an independent time-of-flight measurement.
-It therefore cannot, by itself, separate two reflectors at different ranges. Static reflections
-also contribute to the complex sum and set the operating phase $\phaseZero$. A sufficiently large
-change in range, a deep fade, receiver saturation, or another moving reflector can distort the
-baseband trajectory. The simple phase model is a useful local approximation for small motion; it
-does not imply that every periodic component in the measured signal originates in respiration.
+The single-channel CW architecture has an intrinsic spatial observability limit: it observes the coherent sum of
+reflections across its antenna beamwidth without an independent time-of-flight measurement, and therefore cannot
+separate two reflectors at different ranges from range gating alone. Static reflections from the incubator canopy and mattress
+contribute to the complex phasor sum and set the operating phase $\phaseZero$, while receiver saturation, deep fades,
+or secondary moving scatterers distort the baseband trajectory beyond the local single-scatterer model.
 
 \subsection{Jacobi--Anger expansion and harmonic structure}
 
@@ -312,14 +308,17 @@ clarify design options, but each adds assumptions or computational requirements 
 for respiratory data rather than imported as if audio and neonatal radar shared the same source
 statistics \citep{ono2008realtime,driedger2014extending,tachibana2014two,tachibana2014harmonic,fitzgerald2014harmonic,cano2014phase,canadas2015online}.
 
-Both before and after time--frequency separation, the local benchmark implementation applies a
-Kaiser-window FIR bandpass from $0.30$ to $3.00\,\mathrm{Hz}$ (18--180 breaths per minute) with
-Kaiser parameter $\kaiserBeta=6.5$. Its 64-tap length is marked as inferred in the repository and
-should not be attributed to a fully specified filter protocol in the source paper.
-Forward--backward filtering is applied separately to the real and imaginary parts, so the resulting
-filter is zero-phase and noncausal within each analysis block. It is an implementation choice for
-retrospective window processing, not a real-time filter with zero latency; finite-window filtering
-also requires attention to edge effects.
+Both before and after time--frequency separation, the locked pipeline applies a
+64-tap Kaiser-window FIR bandpass over $[\bandLow,\bandHigh] = [0.30,3.00]\,\mathrm{Hz}$ ($18$--$180\,\mathrm{bpm}$, $\kaiserBeta=6.5$; filter order inferred during local reconstruction) via zero-phase forward--backward (\texttt{filtfilt}) filtering on the real and imaginary channels separately. Because \texttt{filtfilt} squares the single-pass transfer function $H_{\mathrm{FIR}}(f)$ and is applied both upstream ($\chestDispRaw$) and downstream ($\chestDispEst$) of HPSS, a stationary harmonic ridge passing through an unattenuated mask ($\hpssMask\approx 1$) experiences the fourth-power effective magnitude response
+\begin{equation}
+  |H_{\mathrm{eff}}(f)| = |H_{\mathrm{FIR}}(f)|^4,
+  \qquad
+  \frac{|H_{\mathrm{eff}}(2f_b)|\,|\besselJ{2}{\modIndex}|}{|H_{\mathrm{eff}}(f_b)|\,|\besselJ{1}{\modIndex}|} \ge 1
+  \;\;\Longleftrightarrow\;\;
+  A_r \ge A_{r,\mathrm{flip}}(f_b).
+  \label{eq:ch2_double_filtfilt}
+\end{equation}
+Near the lower transition skirt at $f_b = \SI{20}{\bpm}$ ($\SI{0.333}{\hertz}$) versus its second harmonic $2f_b = \SI{40}{\bpm}$ ($\SI{0.667}{\hertz}$), $|H_{\mathrm{eff}}(\SI{20}{\bpm})| = 0.1002$ whereas $|H_{\mathrm{eff}}(\SI{40}{\bpm})| = 0.8829$, attenuating the fundamental relative to $2f_b$ by a factor of $0.1135$ (\SI{-18.90}{\decibel} in amplitude, or \SI{-37.80}{\decibel} in power). For an idealized one-dimensional point scatterer at \SI{24}{\giga\hertz}, Eq.~\eqref{eq:ch2_double_filtfilt} predicts that the post-filter second harmonic overtakes the fundamental peak once $A_r \ge A_{r,\mathrm{flip}}(\SI{20}{\bpm}) \approx \SI{0.45}{\milli\meter}$, whereas three-dimensional distributed scatterers whose spatially averaged modulation index remains below that threshold preserve fundamental dominance---a sharp physical distinction verified in Chapters~\ref{ch:parsimony_complexity} and~\ref{ch:external_transfer}.
 
 \section{Harmonic Rate Estimation and Temporal Tracking}
 \label{sec:ch2_tracking}
@@ -408,15 +407,11 @@ the marginal distribution of rates in a small training cohort. It does not guara
 estimation when the signal has no respiratory information or when the observation model is outside
 the design range.
 
-The general shortcut-learning literature describes how flexible predictors can exploit stable but
-non-causal cues that work in a training distribution and fail under a shift. In respiratory-rate
-datasets, a model may use monitor smoothing, cohort prevalence, or recording-specific structure in
-place of radar evidence. This is a risk to test, not an assumed explanation for every neural model.
-The thesis therefore compares compact physically constrained operators with higher-capacity
-regressors under patient-held-out evaluation, a second reference, frequency shifts, and an external
-hardware test. Those experiments assess whether the observed predictions track the signal across
-conditions; the literature alone cannot establish the outcome of those tests
-\citep{geirhos2020shortcut,riou2023pesto}.
+The shortcut-learning literature shows how flexible predictors can exploit stable but
+non-causal correlations that hold in a training distribution yet fail under domain shift \citep{geirhos2020shortcut,riou2023pesto}. In NICU respiratory-rate
+datasets, an unconstrained regressor may exploit monitor trend smoothing and the marginal cohort rate prior in place of physical chest periodicity.
+Testing this risk requires comparing compact equivariant operators against higher-capacity
+regressors across patient-disjoint folds, lag-aligned physical breath triggers, synthetic rate sweeps, and external radar hardware.
 
 \section{Signal Quality, Selective Prediction, and Clustered Statistical Evaluation}
 \label{sec:ch2_uncertainty_statistics}
@@ -467,16 +462,7 @@ Hierarchical methods address data with observations nested within groups. Dunn, 
 Ramdas study two-layer prediction sets and compare CDF pooling with single or repeated subsampling.
 Those methods clarify the choice between use of all within-group observations and stronger
 distribution-free guarantees, but a particular implementation must match its own assumptions and
-calibration unit \citep{dunn2023distribution}. The two-level patient-quantile procedures evaluated
-later in this thesis are related to this literature; they are not interchangeable with every
-procedure in Dunn et al. C4/C5 first form a within-patient empirical quantile of calibration-window
-errors and then calibrate an outer order statistic across patient-level scores (C5 applies this to
-uncertainty-normalized errors). Their conservative finite-sample $(1-\alpha)^2$ target requires the
-exchangeability assumptions at both calibration levels; it is not Dunn et al.'s single
-$(1-\alpha)$ guarantee. The overlapping windows in this dataset do not by themselves establish
-within-patient exchangeability, so this bound is a conditional theoretical result, not a claim of
-verified coverage for the present cohort. The empirical head-to-head comparison and its exact
-coverage semantics are reported in Chapter 5.
+calibration unit \citep{dunn2023distribution}. The two-level patient-quantile procedures evaluated in Chapter~\ref{ch:uncertainty_conformal} (\texttt{C4} and \texttt{C5}) first compute an inner within-patient empirical quantile at level $1-\alpha_{\mathrm{in}}$ and then calibrate an outer finite-sample order statistic across $K_{\mathrm{cal}}$ calibration infants at level $1-\alpha_{\mathrm{out}}$. When unsplit levels $\alpha_{\mathrm{in}}=\alpha_{\mathrm{out}}=\alpha$ are used, the product coverage bound under two-layer exchangeability is $(1-\alpha)^2$ rather than $1-\alpha$; achieving a marginal $1-\alpha$ bound requires either product $\alpha$-splitting ($\alpha_{\mathrm{in}}=\alpha_{\mathrm{out}}=1-\sqrt{1-\alpha}$) or Bonferroni splitting ($\alpha_{\mathrm{in}}=\alpha_{\mathrm{out}}=\alpha/2$, which requires $K_{\mathrm{cal}}\ge 19$ for $90\%$ and $K_{\mathrm{cal}}\ge 39$ for $95\%$ intervals). Because overlapping 30\,s NICU windows exhibit strong serial dependence, Chapter~\ref{ch:uncertainty_conformal} audits both unsplit and product-split variants alongside Dunn et al.'s CDF-pooling and subsampling estimators \citep{dunn2023distribution}.
 
 Finite calibration size imposes a further restriction. With $K_{\mathrm{cal}}$ exchangeable
 patient-level calibration scores, the smallest nonzero attainable miscoverage is

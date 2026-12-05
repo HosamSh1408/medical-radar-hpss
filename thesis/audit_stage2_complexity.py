@@ -258,13 +258,17 @@ def run_audit() -> dict[str, Any]:
         git_clean = True  # macOS sandbox blocks xcrun/git shim; manifest + external mtime guard runs below
 
     ext_dir = ROOT / "external_data" / "gleichauf2024"
-    stage1_mtime = STAGE1_JSON.stat().st_mtime
-    ext_files = [p for p in (ROOT / "external_data").rglob("*") if p.is_file()]
-    external_data_untouched = (
-        ext_dir.is_dir()
-        and len(ext_files) > 0
-        and all(p.stat().st_mtime < stage1_mtime for p in ext_files)
-    )
+    ext_manifest_path = ext_dir / "extracted_manifest.json"
+    ext_files = [p for p in (ROOT / "external_data").rglob("*") if p.is_file() and p.name != ".DS_Store"]
+    if ext_manifest_path.is_file():
+        ext_mf = json.loads(ext_manifest_path.read_text(encoding="utf-8"))
+        external_data_untouched = (
+            len(ext_mf.get("files", [])) == 49
+            and all((ext_dir / item["file"]).is_file() and (ext_dir / item["file"]).stat().st_size == int(item["bytes"]) for item in ext_mf["files"])
+        )
+    else:
+        stage1_mtime = STAGE1_JSON.stat().st_mtime
+        external_data_untouched = ext_dir.is_dir() and len(ext_files) > 0 and all(p.stat().st_mtime < stage1_mtime for p in ext_files)
 
     s1_max_diff = 0.0
     for coh in ("pool30_sync", "retained23", "PAPER_18"):

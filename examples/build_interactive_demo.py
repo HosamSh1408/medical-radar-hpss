@@ -38,7 +38,7 @@ from thesis import wp1_wp2_causal_hmm as W
 from thesis import wp3_wp4_uncertainty_conformal as UQ
 
 FROZEN_ARCHIVE_PATH = ROOT / "thesis" / "outputs" / "stage3_uncertainty" / "frozen_stage4_models.npz"
-EXPECTED_FROZEN_SHA = "af33a83e157f7d2efb0f47e50c9544ee19bacb7da88ab0e0235ccead029cbcc4"
+EXPECTED_FROZEN_SHA = "ad33e2cc8091dc7e59dda840715be01e6e97b8d647e2f769ec8a17685ba4c682"
 FIXTURE_PATH = ROOT / "examples" / "session_7_3_lopo_fixture.npz"
 DEFAULT_OUTPUT_PATH = ROOT / "examples" / "session_7_3_live_demo.html"
 
@@ -314,7 +314,7 @@ def load_audited_ladder(lopo_data: dict[str, np.ndarray]) -> list[dict[str, Any]
         ("R1f Offline FB HMM", "3", "inf / 3 s", "pred_R1f", "R1f_Offline_FB_MMSE_Inf", False),
         ("R2e FilterSafe-8 (Ours)", "8", "0 / 3 s", "pred_R2e_lopo", "R2e_Causal_DiffHMM_FilterSafe8", True),
         ("R3c Spectral Ridge", "439", "0 / 3 s", "pred_R3c", "R3c_Ridge_Spectral_439", False),
-        ("R3b Spectral MLP", "14,569", "0 / 3 s", "pred_R3b", "R3b_Spectral_MLP_15k", False),
+        ("R3b Spectral MLP", "14,593", "0 / 3 s", "pred_R3b", "R3b_Spectral_MLP_15k", False),
         ("R3a Causal TCN", "15,817", "0 / 3 s", "pred_R3a", "R3a_Causal_TCN_16k", False),
     ]
     rows: list[dict[str, Any]] = []
@@ -1074,7 +1074,7 @@ def render_html_document(payload: dict[str, Any]) -> str:
             <label class="chk-label" for="chk-r3a"><input type="checkbox" id="chk-r3a" class="visually-hidden" checked /><span><i class="swatch" style="background:#CC79A7;"></i> R3a Causal TCN (<i>P</i> = 15,817)</span></label>
             <label class="chk-label" for="chk-r1a"><input type="checkbox" id="chk-r1a" class="visually-hidden" /><span><i class="swatch" style="background:#0072B2;"></i> R1a Fwd HMM (<i>P</i> = 3)</span></label>
             <label class="chk-label" for="chk-r3c"><input type="checkbox" id="chk-r3c" class="visually-hidden" /><span><i class="swatch" style="background:#E69F00;"></i> R3c Ridge (<i>P</i> = 439)</span></label>
-            <label class="chk-label" for="chk-r3b"><input type="checkbox" id="chk-r3b" class="visually-hidden" /><span><i class="swatch" style="background:#D55E00;"></i> R3b MLP (<i>P</i> = 14,569)</span></label>
+            <label class="chk-label" for="chk-r3b"><input type="checkbox" id="chk-r3b" class="visually-hidden" /><span><i class="swatch" style="background:#D55E00;"></i> R3b MLP (<i>P</i> = 14,593)</span></label>
             <label class="chk-label" for="chk-r1f"><input type="checkbox" id="chk-r1f" class="visually-hidden" /><span><i class="swatch" style="background:#6d28d9;"></i> R1f Offline FB</span></label>
           </div>
         </div>
@@ -1154,7 +1154,7 @@ def render_html_document(payload: dict[str, Any]) -> str:
           <div class="grid-two">
             <div>
               <h2 class="fig-title">(a) Frequency Sweep Across 28 bpm Cutoff (14–72 bpm)</h2>
-              <p class="fig-sub">Zero-touch evaluation of frozen Stage 4 weights (<code>af33a83e</code>) on unit-SNR 24 GHz CW simulations.</p>
+              <p class="fig-sub">Zero-touch evaluation of frozen Stage 4 weights (<code>{payload["meta"]["archive_sha_short"][:8]}</code>) on unit-SNR 24 GHz CW simulations.</p>
               <div class="canvas-box"><canvas id="cv-sweep" height="305" aria-label="Frequency sweep invariance plot"></canvas></div>
             </div>
             <div>

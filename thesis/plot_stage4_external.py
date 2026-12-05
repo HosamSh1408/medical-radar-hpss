@@ -113,32 +113,44 @@ def plot_frequency_transfer_and_ladder(master: dict[str, Any]) -> list[str]:
     inb = reg["inband_ge28bpm"]
     ext80 = reg["inband_extreme_80bpm"]
 
-    bar_models = (
+    bar_models = [
         ("R0_HPSS_NLS_Locked", "R0\nNLS\n(0p)"),
         ("R1a_Online_Forward_MMSE_0s", "R1a\nFwd\n(3p)"),
         ("R1f_Offline_FB_MMSE_Inf", "R1f\nFB\n(3p)"),
         ("R2e_Causal_DiffHMM_FilterSafe8", "R2e\nFS-8\n(8p)"),
         ("R2a_Causal_DiffHMM_Linear11", "R2a\nLin\n(11p)"),
         ("R2d_E2E_Causal_H5_DiffHMM_Linear11", "R2d\nH5\n(11p)"),
+    ]
+    r2g_ext = master.get("equivariant_capacity_control_r2g", {}).get("steady_state_excl_sync_pulses")
+    if r2g_ext is not None:
+        bar_models.append(("__R2G__", "R2g\nCNN\n(204p)"))
+    bar_models.extend([
         ("R3a_Causal_TCN_16k", "R3a\nTCN\n(16k)"),
         ("R3b_Spectral_MLP_15k", "R3b\nMLP\n(15k)"),
         ("R3c_Ridge_Spectral_439", "R3c\nRidge\n(439)"),
-    )
+    ])
     x = np.arange(len(bar_models), dtype=np.float64)
     w = 0.37
-    v_inb = np.array([float(inb[m]["rmse_scen"]) for m, _ in bar_models], dtype=np.float64)
-    v_80 = np.array([float(ext80[m]["rmse_scen"]) for m, _ in bar_models], dtype=np.float64)
+    v_inb = np.array([
+        float(r2g_ext["inband_ge28bpm"]["R2g_Causal_FreqCNN_HMM204"]["rmse_scen"]) if m == "__R2G__" else float(inb[m]["rmse_scen"])
+        for m, _ in bar_models
+    ], dtype=np.float64)
+    v_80 = np.array([
+        float(r2g_ext["inband_extreme_80bpm"]["R2g_Causal_FreqCNN_HMM204"]["rmse_scen"]) if m == "__R2G__" else float(ext80[m]["rmse_scen"])
+        for m, _ in bar_models
+    ], dtype=np.float64)
 
     ax2.bar(x - 0.5 * w, v_inb, width=w, color=OKABE_ITO["blue"], alpha=0.9, label=r"In-Band $\geq 28\,\mathrm{bpm}$ ($N=14$)")
     ax2.bar(x + 0.5 * w, v_80, width=w, color=OKABE_ITO["vermilion"], alpha=0.88, label=r"Extreme $80\,\mathrm{bpm}$ ($N=2$)")
 
     for i, (vi, v8) in enumerate(zip(v_inb, v_80)):
-        ax2.text(x[i] - 0.5 * w, vi + 0.16, f"{vi:.2f}", ha="center", va="bottom", fontsize=5.3, rotation=90)
-        ax2.text(x[i] + 0.5 * w, v8 + 0.16, f"{v8:.2f}", ha="center", va="bottom", fontsize=5.3, rotation=90)
+        ax2.text(x[i] - 0.5 * w, vi + 0.16, f"{vi:.2f}", ha="center", va="bottom", fontsize=5.1, rotation=90)
+        ax2.text(x[i] + 0.5 * w, v8 + 0.16, f"{v8:.2f}", ha="center", va="bottom", fontsize=5.1, rotation=90)
 
-    ax2.axvline(5.5, color=OKABE_ITO["gray"], ls="--", lw=0.9)
-    ax2.text(2.5, 13.0, r"Equivariant Rungs 0–2 ($\leq 0.07\;\mathrm{bpm}$)", ha="center", va="top", fontsize=6.4, color=OKABE_ITO["blue"], fontweight="bold")
-    ax2.text(7.0, 13.0, "Rung 3 Foils", ha="center", va="top", fontsize=6.4, color=OKABE_ITO["vermilion"], fontweight="bold")
+    split_x = 6.5 if r2g_ext is not None else 5.5
+    ax2.axvline(split_x, color=OKABE_ITO["gray"], ls="--", lw=0.9)
+    ax2.text(0.5 * split_x - 0.2, 13.0, r"Equivariant Rungs 0–2 ($\leq 0.07\;\mathrm{bpm}$)", ha="center", va="top", fontsize=6.2, color=OKABE_ITO["blue"], fontweight="bold")
+    ax2.text(split_x + 1.5, 13.0, "Rung 3 Foils", ha="center", va="top", fontsize=6.2, color=OKABE_ITO["vermilion"], fontweight="bold")
 
     ax2.set_xticks(x)
     ax2.set_xticklabels([lbl for _, lbl in bar_models], fontsize=6.3)
@@ -202,7 +214,7 @@ def plot_uncertainty_and_conformal(master: dict[str, Any]) -> list[str]:
     ax1.set_ylim(0.0, 1.05)
     ax1.set_xlabel(r"Laser Reference Rate $f^{\mathrm{ref}}$ (bpm)")
     ax1.set_ylabel(r"Normalized Uncertainty $u \in [0, 1]$")
-    ax1.set_title("(a) Zero-Parameter Uncertainty Across 05–80 bpm")
+    ax1.set_title("(a) Zero-Touch Uncertainty Across 05–80 bpm")
     ax1.grid(True, alpha=0.22, lw=0.6)
     ax1.legend(loc="upper right", frameon=True, framealpha=0.95, fontsize=5.8)
 

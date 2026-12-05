@@ -215,8 +215,9 @@ def harmonic_quality_index_from_salience(
         idx = int(np.argmax(row1))
         lo = max(0, idx - hw)
         hi = min(n_b, idx + hw + 1)
-        fund_mass = float(np.sum(row1[lo:hi])) + 0.5 * float(p2[t, idx])
-        bg_mass = tot1 + 0.5 * float(np.max(p_half[t])) + 1e-6
+        pk_sum = float(np.sum(row1[lo:hi]))
+        fund_mass = pk_sum + 0.5 * float(p2[t, idx])
+        bg_mass = max(0.0, tot1 - pk_sum) + 0.5 * float(np.max(p_half[t])) + 1e-6
         hqi[t] = fund_mass / (fund_mass + bg_mass)
     return np.clip(hqi, 0.0, 1.0)
 
@@ -1057,13 +1058,17 @@ def evaluate_finite_k_conformal_suite(
             "empirical_coverage_pooled": float(np.mean(c1_te_scores <= q_c1)),
             "n_patients_undercovered": int(sum(1 for c in c1_pat_covs if c < target_cov)),
             "coverage_gap_patient_mean": float(np.mean(c1_pat_covs) - target_cov),
+            "valid_distribution_free_guarantee": False,
+            "guarantee_scope": "none_violates_patient_and_temporal_exchangeability",
         }
 
-        # LOPO regimes C2, C3, C4, C5
-        folds_c2, folds_c3, folds_c4, folds_c5 = [], [], [], []
-        pool_hits_c2, pool_hits_c3, pool_hits_c4, pool_hits_c5 = [], [], [], []
+        # LOPO regimes C2, C3, C4, C5, and exact product-split C5 marginal bound
+        folds_c2, folds_c3, folds_c4, folds_c5, folds_c5_prod = [], [], [], [], []
+        pool_hits_c2, pool_hits_c3, pool_hits_c4, pool_hits_c5, pool_hits_c5_prod = [], [], [], [], []
         c5_low_sd_widths, c5_high_sd_widths = [], []
         c5_low_sd_covs, c5_high_sd_covs = [], []
+        q_in_prod = float(np.sqrt(target_cov))
+        alpha_out_prod = float(1.0 - q_in_prod)
 
         for fold in folds:
             tr_ms = [m for m in fold.train_sessions if m in sessions]
@@ -1160,18 +1165,61 @@ def evaluate_finite_k_conformal_suite(
                 "empirical_coverage": float(np.mean(hits_c5)),
             })
 
-        def _agg_lopo_regime(fold_rows: list[dict[str, Any]], pool_hits: list[np.ndarray]) -> dict[str, Any]:
+            # Product-split C5 ((1-alpha_in) = sqrt(1-alpha), alpha_out = 1 - sqrt(1-alpha)) -> exact marginal window bound
+            pat_qs_norm_prod = np.array([
+                float(np.quantile(np.concatenate([norm_err_sess[m] for m in tr_ms if IO.patient_id_of(m) == p]), q_in_prod))
+                for p in tr_pats
+            ], dtype=np.float64)
+            q_c5p, idx_c5p, vac_c5p = empirical_order_statistic(pat_qs_norm_prod, alpha_out_prod)
+            if vac_c5p:
+                hits_c5p = np.ones(te_ne.size, dtype=bool)
+                w_c5p_mean = None
+            else:
+                radii_c5p = q_c5p * te_sd
+                hits_c5p = te_ae <= radii_c5p
+                w_c5p_mean = float(np.mean(2.0 * radii_c5p))
+            pool_hits_c5_prod.append(hits_c5p)
+            folds_c5_prod.append({
+                "patient_id": int(fold.patient_id),
+                "n_test_windows": int(te_ne.size),
+                "n_cal_units": int(pat_qs_norm_prod.size),
+                "order_stat_index": idx_c5p,
+                "is_vacuous": vac_c5p,
+                "q_hat_norm": None if vac_c5p else q_c5p,
+                "interval_width_bpm": w_c5p_mean,
+                "empirical_coverage": float(np.mean(hits_c5p)),
+            })
+
+        def _agg_lopo_regime(
+            fold_rows: list[dict[str, Any]],
+            pool_hits: list[np.ndarray],
+            is_patient_exchangeable: bool,
+            scope_if_valid: str,
+            inner_q: float,
+        ) -> dict[str, Any]:
             any_vac = any(bool(r["is_vacuous"]) for r in fold_rows)
             covs_f = np.array([float(r["empirical_coverage"]) for r in fold_rows], dtype=np.float64)
             widths_f = [float(r["interval_width_bpm"]) for r in fold_rows if r["interval_width_bpm"] is not None]
             cal_counts = [int(r["n_cal_units"]) for r in fold_rows]
+            ord_idx0 = int(fold_rows[0]["order_stat_index"])
+            n_cal0 = int(fold_rows[0]["n_cal_units"])
+            valid_df = bool(is_patient_exchangeable and (not any_vac))
+            if not is_patient_exchangeable:
+                g_scope = "none_violates_patient_exchangeability"
+                marg_lb = None
+            elif any_vac:
+                g_scope = "vacuous_finite_k_rank_exceeded"
+                marg_lb = None
+            else:
+                g_scope = scope_if_valid
+                marg_lb = float((ord_idx0 / float(n_cal0 + 1)) * inner_q)
             return {
                 "target_coverage": target_cov,
                 "n_folds": len(fold_rows),
-                "n_cal_units_per_fold": int(fold_rows[0]["n_cal_units"]),
+                "n_cal_units_per_fold": n_cal0,
                 "n_cal_units_min": int(min(cal_counts)),
                 "n_cal_units_max": int(max(cal_counts)),
-                "order_stat_index": int(fold_rows[0]["order_stat_index"]),
+                "order_stat_index": ord_idx0,
                 "is_vacuous": any_vac,
                 "mean_interval_width_bpm": None if any_vac else float(np.mean(widths_f)),
                 "sd_interval_width_bpm": None if (any_vac or len(widths_f) < 2) else float(np.std(widths_f, ddof=1)),
@@ -1183,16 +1231,35 @@ def evaluate_finite_k_conformal_suite(
                 "empirical_coverage_pooled": float(np.mean(np.concatenate(pool_hits))),
                 "n_patients_undercovered": int(np.sum(covs_f < target_cov)),
                 "coverage_gap_patient_mean": float(np.mean(covs_f) - target_cov),
-                "valid_distribution_free_guarantee": bool((not any_vac) and (float(np.mean(covs_f)) >= target_cov)),
+                "valid_distribution_free_guarantee": valid_df,
+                "guarantee_scope": g_scope,
+                "marginal_window_lower_bound": marg_lb,
+                "empirical_mean_meets_target": bool((not any_vac) and (float(np.mean(covs_f)) >= target_cov)),
                 "folds": fold_rows,
             }
 
-        c5_agg = _agg_lopo_regime(folds_c5, pool_hits_c5)
+        c5_agg = _agg_lopo_regime(
+            folds_c5,
+            pool_hits_c5,
+            is_patient_exchangeable=True,
+            scope_if_valid="patient_quantile_tolerance_bound_P(Q_{1-alpha}<=q_hat)>=1-alpha",
+            inner_q=target_cov,
+        )
         if not c5_agg["is_vacuous"] and c5_low_sd_widths and c5_high_sd_widths:
             c5_agg["low_uncertainty_half_width_bpm"] = float(np.mean(c5_low_sd_widths))
             c5_agg["high_uncertainty_half_width_bpm"] = float(np.mean(c5_high_sd_widths))
             c5_agg["low_uncertainty_half_coverage"] = float(np.mean(c5_low_sd_covs))
             c5_agg["high_uncertainty_half_coverage"] = float(np.mean(c5_high_sd_covs))
+
+        c5_prod_agg = _agg_lopo_regime(
+            folds_c5_prod,
+            pool_hits_c5_prod,
+            is_patient_exchangeable=True,
+            scope_if_valid="marginal_expected_window_coverage_E[Cov]>=1-alpha",
+            inner_q=q_in_prod,
+        )
+        c5_prod_agg["inner_patient_quantile_level"] = q_in_prod
+        c5_prod_agg["outer_alpha_level"] = alpha_out_prod
 
         by_alpha[a_key] = {
             "alpha": float(alpha),
@@ -1202,12 +1269,24 @@ def evaluate_finite_k_conformal_suite(
             "patient_order_stat_index": pat_ord_idx,
             "patient_exchangeable_is_vacuous": pat_is_vacuous,
             "min_cal_patients_required_for_finite_interval": k_req_min_patients,
+            "min_cal_patients_required_bonferroni_symmetric": int(np.ceil(2.0 / float(alpha) - 1.0 - 1e-12)),
             "regimes": {
                 "C1_Naive_RandomWindowSplit_50_50": c1_summary,
-                "C2_Naive_LOPO_PooledWindow": _agg_lopo_regime(folds_c2, pool_hits_c2),
-                "C3_SessionCluster_Hierarchical_LOPO": _agg_lopo_regime(folds_c3, pool_hits_c3),
-                "C4_PatientExchangeable_Hierarchical_LOPO": _agg_lopo_regime(folds_c4, pool_hits_c4),
+                "C2_Naive_LOPO_PooledWindow": _agg_lopo_regime(
+                    folds_c2, pool_hits_c2, False, "", target_cov
+                ),
+                "C3_SessionCluster_Hierarchical_LOPO": _agg_lopo_regime(
+                    folds_c3, pool_hits_c3, False, "", target_cov
+                ),
+                "C4_PatientExchangeable_Hierarchical_LOPO": _agg_lopo_regime(
+                    folds_c4,
+                    pool_hits_c4,
+                    True,
+                    "patient_quantile_tolerance_bound_P(Q_{1-alpha}<=q_hat)>=1-alpha",
+                    target_cov,
+                ),
                 "C5_LocallyAdaptive_BayesConformal_Hierarchical_LOPO": c5_agg,
+                "C5_ProductSplit_MarginalGuarantee_LOPO": c5_prod_agg,
             },
         }
 

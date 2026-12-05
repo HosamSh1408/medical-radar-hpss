@@ -1,0 +1,85 @@
+{
+  "schema_version": "stage5-godmode-audit-v2",
+  "all_passed": true,
+  "gates": {
+    "gate1_immutability_and_cross_stage_parity": {
+      "passed": true,
+      "n_baseline_ok": 154,
+      "n_baseline_total": 154,
+      "n_ext_ok": 49,
+      "n_ext_total": 49,
+      "n_freeze_ok": 113,
+      "n_freeze_total": 113,
+      "stage4_sha_ok": true,
+      "stage5_sha_ok": true,
+      "max_m3_vs_r0_diff_bpm": 0.0,
+      "max_m3b_vs_r2e_diff_bpm": 0.0
+    },
+    "gate2_central_fd_bptt_gradients": {
+      "passed": true,
+      "m4_max_fd_err": 1.014464134918569e-08,
+      "m5_max_fd_err": 1.2527321516936363e-08,
+      "m6_max_fd_err": 1.2113457126261551e-08,
+      "m1b_max_fd_err": 1.2351719239371475e-08,
+      "m7_max_fd_err": 2.562780704318257e-08,
+      "m8_max_fd_err": 3.812561713556484e-08,
+      "m9_max_fd_err": 1.2134471510938383e-08
+    },
+    "gate3_wiener_identity_and_linear_operator": {
+      "passed": true,
+      "psi0_vs_wiener_max_diff": 2.220446049250313e-16,
+      "linear_s_td_vs_istft_bp_max_diff": 2.095703610601251e-12,
+      "linear_psd_vs_psd_fft_rel_diff": 2.048200682453345e-14,
+      "frame_basis_vs_ms_hpss_psi0_diff": 8.43769498715119e-15
+    },
+    "gate4_symmetry_coasting_and_causality": {
+      "passed": true,
+      "so2_scale_max_diff": 8.43769498715119e-15,
+      "m1c_o2_scale_max_diff": 0.0,
+      "rp1_prior_coasting_max_diff": 0.0,
+      "m5_eta0_vs_r2e_max_diff": 0.0,
+      "m8_eta0_vs_r2e_max_diff": 0.0,
+      "deadzone_clean_gate_min": 1.0,
+      "causality_m5_m6_m7_m8_m9_triage_max_diff": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "gate5_recompute_benchmarks_5a_5b": {
+      "passed": true,
+      "b5a_max_metric_diff_bpm": 0.0,
+      "b5b_n_episodes_recomputed": 175,
+      "b5b_max_excursion_diff_bpm": 0.0
+    },
+    "gate6_sentinel_benchmark_5d_and_triage": {
+      "passed": true,
+      "b5d_sentinel_max_rmse_diff_bpm": 3.497202527569243e-15,
+      "decoupled_rr_pause_80pct": 1.0453133204556353,
+      "prod_auroc_sat_vs_clean": 0.7867713582408532,
+      "prod_auroc_sat_vs_pause": 0.7107378096344467,
+      "triage_recomp_max_diff": 0.0
+    },
+    "gate7_rfc8259_json_and_lopo_disjointness": {
+      "passed": true,
+      "schema_version": "stage5-rbm-v2",
+      "n_models": 14,
+      "n_sessions": 28,
+      "n_patients": 11
+    },
+    "gate8_annotations_pdf_integrity_and_alignment": {
+      "passed": true,
+      "n_sessions_digitized": 36,
+      "total_events": 262,
+      "protocol_parity": true,
+      "s73_o2_sensor_windows": 27,
+      "s73_o2_sensor_mean_r_hf": 0.11062444822484396,
+      "s73_quiet_mean_r_hf": 0.024531680984629954,
+      "s73_o2_sensor_enrichment": 4.509452421713557,
+      "crosstab_overlap_sum_ok": true
+    }
+  }
+}

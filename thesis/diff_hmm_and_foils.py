@@ -162,6 +162,17 @@ def _symmetric_edge_conv5(s_pt: np.ndarray, k1: float, k2: float) -> tuple[np.nd
     return ell, s_pad
 
 
+def _symmetric_edge_conv7_basis(phi_fs: np.ndarray) -> np.ndarray:
+    """Build 7-tap parity-symmetric frequency stencil `(..., N_B, 12)` along candidate-rate axis."""
+    pad_spec = [(0, 0)] * (phi_fs.ndim - 2) + [(3, 3), (0, 0)]
+    xp = np.pad(phi_fs, pad_spec, mode="edge")
+    s0 = xp[..., 3:-3, :]
+    s1 = xp[..., 2:-4, :] + xp[..., 4:-2, :]
+    s2 = xp[..., 1:-5, :] + xp[..., 5:-1, :]
+    s3 = xp[..., :-6, :] + xp[..., 6:, :]
+    return np.concatenate([s0, s1, s2, s3], axis=-1)
+
+
 def _symmetric_edge_conv5_grad(
     g_ell: np.ndarray,
     s_pad: np.ndarray,
@@ -212,6 +223,27 @@ def hmm_emission_and_grad(
         h_act = np.tanh(phi @ W1 + b1)  # (T, N_B, 4)
         s_pt = (phi @ w_res) + (h_act @ W2)
         cache = {"s_pt": s_pt, "h_act": h_act, "W1": W1, "W2": W2, "k1": k1, "k2": k2, "phi": phi}
+    elif mode == "freq_cnn_filtersafe":
+        # theta: w_res(3), W1(12x14=168), b1(14), W2(14), k1, k2, log_ss, log_sj, logit_pi -> 204 params
+        phi_fs = phi[:, :, FILTERSAFE_CH_IDX]
+        z_sym12 = _symmetric_edge_conv7_basis(phi_fs)
+        w_res = theta[:3]
+        W1 = theta[3:171].reshape(12, 14)
+        b1 = theta[171:185]
+        W2 = theta[185:199]
+        k1, k2 = float(theta[199]), float(theta[200])
+        h_act = np.tanh(z_sym12 @ W1 + b1)  # (T, N_B, 14)
+        s_pt = (phi_fs @ w_res) + (h_act @ W2)
+        cache = {
+            "s_pt": s_pt,
+            "h_act": h_act,
+            "W1": W1,
+            "W2": W2,
+            "k1": k1,
+            "k2": k2,
+            "phi_fs": phi_fs,
+            "z_sym12": z_sym12,
+        }
     else:
         raise ValueError(f"Unsupported mode: {mode!r}")
 
@@ -253,6 +285,19 @@ def hmm_emission_grad_params(
         grad[6:30] = np.einsum("tbc,tbh->ch", phi, g_pre).ravel()
         grad[38] = g_k1
         grad[39] = g_k2
+    elif mode == "freq_cnn_filtersafe":
+        phi_fs = cache["phi_fs"]
+        z_sym12 = cache["z_sym12"]
+        h_act = cache["h_act"]
+        W2 = cache["W2"]
+        grad[:3] = np.einsum("tb,tbc->c", g_spt, phi_fs)
+        grad[185:199] = np.einsum("tb,tbh->h", g_spt, h_act)
+        g_h = g_spt[:, :, None] * W2[None, None, :]
+        g_pre = g_h * (1.0 - h_act * h_act)
+        grad[171:185] = np.sum(g_pre, axis=(0, 1))
+        grad[3:171] = np.einsum("tbc,tbh->ch", z_sym12, g_pre).ravel()
+        grad[199] = g_k1
+        grad[200] = g_k2
     return grad
 
 
@@ -423,7 +468,7 @@ def bptt_hmm_adjoint(
 
 
 class DifferentiableSymmetricHMM:
-    """Rung 2 structured state-space model (<50 params, exact O(2)xR+ & zero-offset shift eq.)."""
+    """Rung 2 structured state-space model (8-204 params, exact O(2)xR+ & zero-offset shift eq.)."""
 
     def __init__(
         self,
@@ -433,7 +478,7 @@ class DifferentiableSymmetricHMM:
         reg_l2: float = 5e-3,
         seed: int = 20261011,
     ) -> None:
-        if mode not in ("linear", "linear_filtersafe", "mlp"):
+        if mode not in ("linear", "linear_filtersafe", "mlp", "freq_cnn_filtersafe"):
             raise ValueError(f"Unknown mode {mode!r}")
         if decoder not in ("causal_forward", "offline_fb"):
             raise ValueError(f"Unknown decoder {decoder!r}")
@@ -471,6 +516,16 @@ class DifferentiableSymmetricHMM:
             return theta, bounds
 
         rng = np.random.default_rng(self.seed)
+        if self.mode == "freq_cnn_filtersafe":
+            w_fs_init = np.array([2.0, 1.0, 0.0], dtype=np.float64)
+            w_fs_bnds = [(2.0, 5.0), (0.0, 5.0), (-0.5, 2.0)]
+            w1_cnn = rng.normal(0.0, 0.04, size=12 * 14)
+            b1_cnn = np.zeros(14, dtype=np.float64)
+            w2_cnn = rng.normal(0.0, 0.03, size=14)
+            theta = np.concatenate([w_fs_init, w1_cnn, b1_cnn, w2_cnn, k_init, t_init])
+            bounds = w_fs_bnds + [(-2.0, 2.0)] * (168 + 14) + [(-0.10, 0.10)] * 14 + k_bnds + t_bnds
+            return theta, bounds
+
         w1 = rng.normal(0.0, 0.05, size=24)
         b1 = np.zeros(4, dtype=np.float64)
         w2 = rng.normal(0.0, 0.03, size=4)
@@ -577,7 +632,8 @@ class DifferentiableSymmetricHMM:
 
     def interpretable_params(self) -> dict[str, float]:
         lss, lsj, lpi = self._trans_params(self.theta)
-        if self.mode == "linear_filtersafe":
+        if self.mode in ("linear_filtersafe", "freq_cnn_filtersafe"):
+            k_idx = 3 if self.mode == "linear_filtersafe" else 199
             return {
                 "w1_p1_clean": float(self.theta[0]),
                 "w2_p2_harm": 0.0,
@@ -588,8 +644,8 @@ class DifferentiableSymmetricHMM:
                 "sigma_slow_bpm": float(np.exp(lss)),
                 "sigma_jump_bpm": float(np.exp(lsj)),
                 "pi_jump": float(_sigmoid(lpi)),
-                "k1": float(self.theta[3]),
-                "k2": float(self.theta[4]),
+                "k1": float(self.theta[k_idx]),
+                "k2": float(self.theta[k_idx + 1]),
             }
         out = {
             "w1_p1_clean": float(self.theta[0]),

@@ -658,6 +658,8 @@ def main() -> None:
         "R2e_LOPO_Mean_Sensitivity": D.DifferentiableSymmetricHMM(mode="linear_filtersafe", decoder="causal_forward"),
         "R2a_LOPO_Mean_Sensitivity": D.DifferentiableSymmetricHMM(mode="linear", decoder="causal_forward"),
         "R2d_LOPO_Mean_Sensitivity": D.DifferentiableSymmetricHMM(mode="linear", decoder="causal_forward"),
+        "R2g_Causal_FreqCNN_HMM204": D.DifferentiableSymmetricHMM(mode="freq_cnn_filtersafe", decoder="causal_forward"),
+        "R2g_LOPO_Mean_Sensitivity": D.DifferentiableSymmetricHMM(mode="freq_cnn_filtersafe", decoder="causal_forward"),
     }
     r2_models["R2e_Causal_DiffHMM_FilterSafe8"].theta = zf["r2e_full_refit_theta"].copy()
     r2_models["R2f_Offline_DiffHMM_FilterSafe8"].theta = zf["r2f_full_refit_theta"].copy()
@@ -666,11 +668,17 @@ def main() -> None:
     r2_models["R2e_LOPO_Mean_Sensitivity"].theta = zf["r2e_lopo_mean_theta"].copy()
     r2_models["R2a_LOPO_Mean_Sensitivity"].theta = zf["r2a_lopo_mean_theta"].copy()
     r2_models["R2d_LOPO_Mean_Sensitivity"].theta = zf["r2d_lopo_mean_theta"].copy()
+    r2_models["R2g_Causal_FreqCNN_HMM204"].theta = zf["r2g_full_refit_theta"].copy()
+    r2_models["R2g_LOPO_Mean_Sensitivity"].theta = zf["r2g_lopo_mean_theta"].copy()
     r3a_tcn = _build_frozen_r3a_tcn(zf)
 
     print("[EXP-4] Evaluating zero-touch frozen R0-R3 models, WP4 UQ proxies & frozen C4/C5 quantiles...")
     all_models_eval = MODEL_ORDER + SENSITIVITY_LOPO_MODELS
     preds_all: dict[str, dict[str, np.ndarray]] = {km: {} for km in all_models_eval}
+    r2g_preds_ext: dict[str, dict[str, np.ndarray]] = {
+        "R2g_Causal_FreqCNN_HMM204": {},
+        "R2g_LOPO_Mean_Sensitivity": {},
+    }
     proxies_all: dict[str, dict[str, dict[str, np.ndarray]]] = {km: {} for km in BAYES_MODELS}
     steady_masks: dict[str, np.ndarray] = {}
     all_masks: dict[str, np.ndarray] = {}
@@ -690,6 +698,8 @@ def main() -> None:
             preds_all[km][scen] = pr_s[km]
         for km in BAYES_MODELS:
             proxies_all[km][scen] = uq_s[km]
+        r2g_preds_ext["R2g_Causal_FreqCNN_HMM204"][scen] = r2_models["R2g_Causal_FreqCNN_HMM204"].predict_session(sc_cache["phi_h0"])["est_mmse"]
+        r2g_preds_ext["R2g_LOPO_Mean_Sensitivity"][scen] = r2_models["R2g_LOPO_Mean_Sensitivity"].predict_session(sc_cache["phi_h0"])["est_mmse"]
 
     # Define mutually exclusive, 100% exhaustive strata (14 + 6 = 20)
     strata_scens: dict[str, list[str]] = {
@@ -811,19 +821,21 @@ def main() -> None:
             "mean_proxy_by_scenario": by_rate_profile,
         }
 
-    # Zero-Touch Conformal Transfer using frozen NICU Stage 3 quantiles
-    c4_full_k11 = hf_manifest["frozen_c4_q_hat_bpm_full_k11_1hz"]
-    c5_full_k11 = hf_manifest["frozen_c5_q_hat_norm_full_k11_1hz"]
-    c4_lopo = hf_manifest["frozen_c4_q_hat_bpm_pool30_1hz"]
-    c5_lopo = hf_manifest["frozen_c5_q_hat_norm_pool30_1hz"]
+    # Zero-Touch Conformal Transfer using each model's OWN frozen NICU Stage 3 quantiles (zero cross-model reuse)
+    c4_by_mdl_full = hf_manifest["frozen_c4_by_model_full_k11_1hz"]
+    c5_by_mdl_full = hf_manifest["frozen_c5_by_model_full_k11_1hz"]
+    c4_by_mdl_lopo = hf_manifest["frozen_c4_by_model_lopo_1hz"]
+    c5_by_mdl_lopo = hf_manifest["frozen_c5_by_model_lopo_1hz"]
 
     conformal_transfer: dict[str, Any] = {}
-    for q_set_name, q_c4_map, q_c5_map in (
-        ("primary_full_k11_frozen_quantiles", c4_full_k11, c5_full_k11),
-        ("sensitivity_lopo_mean_frozen_quantiles", c4_lopo, c5_lopo),
+    for q_set_name, q_c4_by_mdl, q_c5_by_mdl in (
+        ("primary_full_k11_frozen_quantiles", c4_by_mdl_full, c5_by_mdl_full),
+        ("sensitivity_lopo_mean_frozen_quantiles", c4_by_mdl_lopo, c5_by_mdl_lopo),
     ):
         set_blk: dict[str, Any] = {}
         for km in CONFORMAL_MODELS:
+            q_c4_map = q_c4_by_mdl[km]
+            q_c5_map = q_c5_by_mdl[km]
             mdl_blk: dict[str, Any] = {}
             for st_name in ("inband_ge28bpm", "inband_normal", "inband_deep", "subband_lt28bpm", "all_20"):
                 sc_list = strata_scens[st_name]
@@ -949,6 +961,7 @@ def main() -> None:
         arch_payload[f"gt_laser__{scen}"] = np.array([gt_laser[scen]], dtype=np.float64)
         for km in all_models_eval:
             arch_payload[f"pred__{km}__{scen}"] = preds_all[km][scen]
+        arch_payload[f"pred__R2g_Causal_FreqCNN_HMM204__{scen}"] = r2g_preds_ext["R2g_Causal_FreqCNN_HMM204"][scen]
         for km in BAYES_MODELS:
             for pk in PROXIES_ZERO_TUNED:
                 arch_payload[f"u__{km}__{pk}__{scen}"] = proxies_all[km][scen][pk]
@@ -1036,13 +1049,23 @@ def main() -> None:
             "external_radar": "InnoSenT iSYS-4001 24.2 GHz CW radar (lambda=12.39 mm, raw ~2000.02 Hz -> deterministic 16.000 Hz decimation)",
             "training_radar": "Beltrao NICU 24.0 GHz CW radar (lambda=12.50 mm, 16.0 Hz)",
             "external_reference": "Micro-Epsilon optoCONTROL 2520 laser micrometer (~2.5 kHz, steady-state [t0+100s, t0+700s] Hann FFT)",
-            "locked_bandpass_filter": "64-tap zero-phase (filtfilt) Kaiser FIR [0.30, 3.00] Hz (beta=6.5; -12.07 dB at 18 bpm, -10.01 dB at 20 bpm, flat passband >= 28 bpm) feeding [18, 90] bpm HMM grid",
+            "locked_bandpass_filter": "64-tap zero-phase (filtfilt) Kaiser FIR [0.30, 3.00] Hz (beta=6.5; single filtfilt -9.45 dB vs 40 bpm, double-bandpass |H|^4 -18.90 dB amplitude / -37.80 dB power at 20 bpm vs 40 bpm, flat passband >= 28 bpm) feeding [18, 90] bpm HMM grid",
             "zero_external_adaptation": True,
         },
         "total_runtime_s": total_s,
         "strata_definitions": strata_scens,
         "gate_g5_l4_verdict": gate_g5_verdict,
         "regimes": regimes_eval,
+        "equivariant_capacity_control_r2g": {
+            "n_params": 204,
+            "steady_state_excl_sync_pulses": {
+                st_n: {
+                    km_g: _compute_stratum_metrics(strata_scens[st_n], r2g_preds_ext[km_g], gt_laser, steady_masks)
+                    for km_g in ("R2g_Causal_FreqCNN_HMM204", "R2g_LOPO_Mean_Sensitivity")
+                }
+                for st_n in STRATA_ORDER
+            },
+        },
         "per_scenario": per_scen_ledger,
         "wp4_uncertainty_transfer": wp4_transfer,
         "conformal_transfer": conformal_transfer,

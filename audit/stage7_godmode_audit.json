@@ -1,0 +1,119 @@
+{
+  "schema_version": "stage7-godmode-audit-v2",
+  "all_passed": true,
+  "gates": {
+    "gate1_immutability_and_cross_stage_parity": {
+      "passed": true,
+      "n_baseline_ok": 154,
+      "n_ext_ok": 49,
+      "n_freeze_ok": 113,
+      "n_stage5_ok": 18,
+      "n_stage6_ok": 24,
+      "stage4_sha_ok": true,
+      "stage5_sha_ok": true,
+      "stage6_sha_ok": true,
+      "stage7_sha_ok": true,
+      "stage7_pred_sha_ok": true,
+      "seed_bib_count": 71,
+      "max_stage6_anchor_diff_bpm": 0.0
+    },
+    "gate2_central_fd_gradients_and_batch_parity": {
+      "passed": true,
+      "tcn3_16ch_n_params": 2611,
+      "tcn3_max_fd_err": 2.945991020575356e-10,
+      "m12c_n_params": 32,
+      "all_6_dz_active": true,
+      "m12c_gated_max_fd_err": 1.7681611674813524e-08,
+      "m12c_ungated_max_fd_err": 1.7105761779268036e-08,
+      "m12c_gated_batch_vs_seq_diff": 2.930988785010413e-14,
+      "m12c_ungated_batch_vs_seq_diff": 2.5757174171303632e-14
+    },
+    "gate3_invariance_causality_and_clean_gate": {
+      "passed": true,
+      "tcn3_o2_scale_max_diff": 2.220446049250313e-16,
+      "causality_tcn_rc_m12c_aci": [
+        0.0,
+        0.0,
+        1.4210854715202004e-14,
+        0.0
+      ],
+      "clean_max_gt": 0.0,
+      "gated_clean_adversarial_tcn_diff": 0.0,
+      "ungated_clean_adversarial_tcn_p_clean_diff": 0.9979518704287127,
+      "m12c_gated_frozen_clean_min_p_clean": 0.9871208035431154
+    },
+    "gate4_recompute_benchmark_7a": {
+      "passed": true,
+      "b7a_max_roc_diff": 0.0,
+      "b7a_max_pat_mean_auroc_diff": 0.0,
+      "b7a_max_rr_diff": 2.220446049250313e-16,
+      "b7a_max_pareto_diff": 0.0,
+      "b7a_post_diff": 0.0,
+      "prereg_uniform_score_diff": 0.0,
+      "cal_11_folds_ok": true,
+      "m11d_pauserc_raw_rr80_pool": 0.6146974223754481,
+      "m11d_pauserc_cdf_rr80_pool": 1.3016434567265944,
+      "m11d_prereg_rr80_pool": 1.0709124369475462,
+      "m11d_prereg_rr80_sess": 1.0516618309357488,
+      "m11d_prereg_safe_le_1p15": true,
+      "m11d_prereg_beats_foldvarying_auroc": true,
+      "decoupled_prereg_rr80_pool": 1.1318614716940014,
+      "decoupled_prereg_rr80_sess": 1.0903512323093563,
+      "decoupled_prereg_safe_le_1p15": true,
+      "tcn3_pause_posterior_separates": true
+    },
+    "gate5_recompute_benchmark_7b": {
+      "passed": true,
+      "b7b_max_rmse_diff_bpm": 0.0,
+      "b7b_n_sat_episodes": 175,
+      "b7b_max_sat_excursion_diff_bpm": 0.0,
+      "b7b_n_ann_episodes": 27,
+      "b7b_max_ann_excursion_diff_bpm": 0.0,
+      "paired_tables_ok": true,
+      "m12c_vs_m12b_wilcoxon_p_all_1hz": 0.8310546875,
+      "m12c_vs_m12b_wilcoxon_p_infant_move": 0.1474609375,
+      "m12c_vs_m12b_reported_p_all_1hz": 0.8310546875,
+      "m12c_vs_m12b_reported_p_infant_move": 0.1474609375,
+      "m12c_gated_mean_p_pause_qp": 0.32786693627737196,
+      "m12c_gated_mean_p_pause_clean": 0.28083186890480216,
+      "m12c_regime_summary_diff": 0.0,
+      "m12c_pause_non_collapsed": true
+    },
+    "gate6_sentinel_benchmark_7c_zero_tax": {
+      "passed": true,
+      "b7c_sentinel_max_rmse_diff_bpm": 3.1086244689504383e-15,
+      "sentinel_max_clean_gt": 0.0,
+      "reported_14scen_max_clean_gt": 0.0,
+      "m12c_gated_sentinel_max_clean_rmse_bpm": 0.056347623741095164,
+      "m12c_gated_14scen_clean_rmse_bpm": 0.027586230157426783,
+      "m12c_ungated_14scen_clean_rmse_bpm": 0.025034081048787564,
+      "m12c_gated_14scen_min_p_clean": 0.987120803543115
+    },
+    "gate7_conformal_aci_and_rfc8259": {
+      "passed": true,
+      "schema_ok": true,
+      "epistemic_shadow_scope_ok": true,
+      "disjoint_ok": true,
+      "phys_gate_mismatches": 0,
+      "secondary_oof_gate_mismatches": 0,
+      "four_conformal_families_present": true,
+      "additive_adaptive_beta_strictly_positive_all_folds": true,
+      "all_folds_nonvacuous": true,
+      "s73_aci_trace_max_diff": 0.0,
+      "stab_phys_max_diff": 0.0,
+      "stab_m11d_max_diff": 0.0,
+      "aci_phys_all_gammas_max_diff": 0.0,
+      "aci_m11d_max_diff": 0.0,
+      "aci_causality_phys_m11d": [
+        0.0,
+        0.0
+      ],
+      "ecdf_monotone_ok": true,
+      "ecdf_q80_alignment_ok": true,
+      "ecdf_causality_diff": 0.0,
+      "delayed_aci_causality_diff": 0.0,
+      "m3b_c5_unsplit_macro_width_bpm": 24.015987416789827,
+      "m3b_ch5_24p02_parity_ok": true
+    }
+  }
+}

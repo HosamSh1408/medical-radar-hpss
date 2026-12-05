@@ -1,7 +1,7 @@
 # EXP-2 Stage 2 Complexity Ladder & Shortcut-Learning Audit (`stage2-complexity-v4`)
 
-- **Git HEAD:** `681de7e` (`thesis/main`, Python `3.10.19`)
-- **Total Wall Time:** `1527.3 s` | **Stage 1.1 Anchor Parity (`R0/R1a/R1f/R1g`):** `max diff = 0.00e+00`
+- **Git HEAD:** `847127c` (`thesis/manuscript`, Python `3.10.19`)
+- **Total Wall Time:** `1917.9 s` | **Stage 1.1 Anchor Parity (`R0/R1a/R1f/R1g`):** `max diff = 0.00e+00`
 - **R2 O(2)xR+ Invariance on H5 (< 1e-6 bpm):** `PASS` (clean max `1.42e-14`, clipped max `2.13e-14`; frozen H0 swap diag `6.76e-04`)
 - **Strict 0.0 Causality Diffs:** `R2e=0.00e+00`, `R2a=0.00e+00`, `R2b=0.00e+00`, `R3a_TCN=0.00e+00`
 - **Exact Operator +10 bpm Equivariance (`[-60, 180]`):** `R2e=1.42e-14`, `R2a=7.11e-15`, `R2b=0.00e+00 bpm`
@@ -53,6 +53,7 @@
 | `R2e_Causal_DiffHMM_FilterSafe8` | 0.04 | 0.01 | 0.03 | 0.01 | 0.01 | 2.37 |
 | `R2a_Causal_DiffHMM_Linear11` | 0.00 | 0.00 | 0.00 | 0.01 | 0.04 | 2.06 |
 | `R2b_Causal_DiffHMM_MLP43` | 0.00 | 0.00 | 0.00 | 0.01 | 0.05 | 2.27 |
+| `R2g_Causal_FreqCNN_HMM204` | 0.08 | 0.02 | 0.01 | 0.01 | 0.01 | 4.03 |
 | `R2d_E2E_Causal_H5_DiffHMM_Linear11` | 1.97 | 0.01 | 0.00 | 0.02 | 0.05 | 1.36 |
 | `R3c_Ridge_Spectral_439` | 7.51 | 5.27 | 2.01 | 3.04 | 11.18 | 2.50 |
 | `R3b_Spectral_MLP_15k` | 6.64 | 2.88 | 5.43 | 4.81 | 4.28 | 4.15 |

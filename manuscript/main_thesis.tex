@@ -12,7 +12,7 @@
   numbers=noenddot
 ]{scrreprt}
 
-% --- Page Geometry (16.0 cm text width for nomenclature tables; 6 mm binding offset) ---
+% --- Page Geometry (16.0 cm text width; 6 mm binding offset) ---
 \usepackage[
   a4paper,
   inner=2.8cm,
@@ -27,7 +27,10 @@
 \usepackage{lmodern}
 \usepackage{microtype}
 \usepackage{setspace}
-\setstretch{1.25}
+\setstretch{1.23}
+
+% Prevent stretched vertical glue (Underfull \vbox badness 10000) around large tables/figures
+\raggedbottom
 
 % --- Mathematics, Tables & SI Units ---
 \usepackage{amsmath,amssymb,mathtools}
@@ -60,8 +63,9 @@
 \definecolor{oiWarnBg}{HTML}{FFF5F0}
 \definecolor{oiSafeBg}{HTML}{F0F9F6}
 
-% --- Headers, Captions & Floats (twoside alternating chapter/section running heads) ---
+% --- Headers, Captions & Floats ---
 \usepackage[automark,headsepline]{scrlayer-scrpage}
+\setkomafont{pageheadfoot}{\normalfont\small}
 \clearpairofpagestyles
 \ihead{\headmark}
 \ohead{\pagemark}
@@ -71,14 +75,12 @@
 \usepackage{enumitem}
 \setlist{nosep,topsep=4pt}
 
-% --- Citations (bib entries verified 71/71 in seed_references.bib) ---
+% --- Citations (71 verified entries in manuscript/references.bib) ---
 \usepackage[numbers,sort&compress]{natbib}
 
-% --- Centralized Metadata & Locked Notation Contract ---
+% --- Centralized Metadata & Standalone Mathematical Macros ---
 \input{metadata.tex}
-
-\def\NOTATIONMACROSONLY{1}
-\input{../paper_orchestra_bundle/raw_materials/notation_glossary.tex}
+\input{macros.tex}
 
 % --- Hyperlinks & Smart Cross-References (load last) ---
 \usepackage[
@@ -86,16 +88,16 @@
   linkcolor=oiBlue!85!black,
   citecolor=oiBlue!85!black,
   urlcolor=oiBlue!85!black,
-  pdftitle={Physics-Constrained Machine Learning for Contactless Neonatal Radar Respiratory Monitoring},
+  pdftitle={Physics-Constrained Machine Learning for Contactless Neonatal Radar Respiratory Monitoring: Parsimony, Random Body Movement Mitigation, and Safety-Aware Uncertainty Quantification},
   pdfauthor={Hosam Shibly}
 ]{hyperref}
 \usepackage[noabbrev,capitalize,nameinlink]{cleveref}
 
-% Clean float placement defaults
+% Balanced float placement defaults
 \renewcommand{\topfraction}{0.90}
 \renewcommand{\bottomfraction}{0.80}
 \renewcommand{\textfraction}{0.10}
-\renewcommand{\floatpagefraction}{0.75}
+\renewcommand{\floatpagefraction}{0.72}
 
 % =============================================================================
 \begin{document}
@@ -123,12 +125,15 @@
 \include{chapters/ch4_parsimony_complexity}
 \include{chapters/ch5_uncertainty_conformal}
 \include{chapters/ch6_external_transfer}
+\include{chapters/ch7_rbm_mitigation}
 \include{chapters/ch7_discussion_conclusion}
 
 % --- BIBLIOGRAPHY ---
 \cleardoublepage
+{\raggedright
 \bibliographystyle{unsrtnat}
-\bibliography{../paper_orchestra_bundle/raw_materials/seed_references}
+\bibliography{references}
+}
 
 % --- APPENDICES ---
 \appendix

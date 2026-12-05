@@ -25,11 +25,15 @@ def test_r2_differentiable_hmm_finite_diff_gradients_and_bounds() -> None:
     vm = np.array([True] * 9 + [False], dtype=bool)
     sess = [(phi, ref, vm)]
 
-    for mode in ("linear", "linear_filtersafe", "mlp"):
+    for mode in ("linear", "linear_filtersafe", "mlp", "freq_cnn_filtersafe"):
         for dec in ("causal_forward", "offline_fb"):
             mdl = D.DifferentiableSymmetricHMM(mode=mode, decoder=dec, grid_bpm=grid, reg_l2=5e-3, seed=11)
             if mode == "linear_filtersafe":
                 assert mdl.n_params == 8
+                ip = mdl.interpretable_params()
+                assert ip["w2_p2_harm"] == 0.0 and ip["w3_p3_harm"] == 0.0 and ip["w4_phalf_sub"] == 0.0
+            elif mode == "freq_cnn_filtersafe":
+                assert mdl.n_params == 204
                 ip = mdl.interpretable_params()
                 assert ip["w2_p2_harm"] == 0.0 and ip["w3_p3_harm"] == 0.0 and ip["w4_phalf_sub"] == 0.0
             assert np.isclose(mdl.bounds[0][0], 2.0)
@@ -40,7 +44,8 @@ def test_r2_differentiable_hmm_finite_diff_gradients_and_bounds() -> None:
             th = np.clip(th, [b[0] + 1e-3 for b in mdl.bounds], [b[1] - 1e-3 for b in mdl.bounds])
             _, g_ana = mdl.loss_and_grad(th, sess)
             h = 1e-6
-            for i in range(th.size):
+            chk_indices = range(th.size) if th.size <= 50 else list(range(6)) + list(range(80, 90)) + list(range(th.size - 8, th.size))
+            for i in chk_indices:
                 tp = th.copy()
                 tp[i] += h
                 tm = th.copy()
@@ -49,14 +54,14 @@ def test_r2_differentiable_hmm_finite_diff_gradients_and_bounds() -> None:
                 lm, _ = mdl.loss_and_grad(tm, sess)
                 assert abs(float(g_ana[i]) - float((lp - lm) / (2.0 * h))) < 1e-6
 
-    # Variable-length batched BPTT exact parity (< 1e-12) across all 4 mode/decoder combinations
+    # Variable-length batched BPTT exact parity (< 1e-12) across all mode/decoder combinations
     sess_var = [
         (rng.normal(-2.0, 0.8, size=(7, grid.size, D.N_SAL_CHANNELS)), rng.uniform(25.0, 60.0, size=7), np.array([False, True, True, True, False, True, False])),
         (rng.normal(-2.0, 0.8, size=(12, grid.size, D.N_SAL_CHANNELS)), rng.uniform(25.0, 60.0, size=12), np.array([True] * 10 + [False, True])),
         (rng.normal(-2.0, 0.8, size=(9, grid.size, D.N_SAL_CHANNELS)), rng.uniform(25.0, 60.0, size=9), np.array([True] * 9)),
     ]
     batch_var = DB.prepare_hmm_batch(sess_var)
-    for mode in ("linear", "linear_filtersafe", "mlp"):
+    for mode in ("linear", "linear_filtersafe", "mlp", "freq_cnn_filtersafe"):
         for dec in ("causal_forward", "offline_fb"):
             mdl = D.DifferentiableSymmetricHMM(mode=mode, decoder=dec, grid_bpm=grid, reg_l2=5e-3, seed=29)
             th = np.clip(mdl.theta + rng.normal(0.0, 0.05, size=mdl.theta.size), [b[0] + 1e-3 for b in mdl.bounds], [b[1] - 1e-3 for b in mdl.bounds])

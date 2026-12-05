@@ -1,9 +1,9 @@
 \chapter{Extended Statistical, Holm--Bonferroni, and Lag-Sweep Tables}
 \label{app:tables}
 
-This appendix records four complete supplementary quantitative tables verifying the internal
+This appendix records five complete supplementary quantitative tables verifying the internal
 statistical multiplicity controls, monitor group-delay characterization, learned parameter
-interpretability, and cross-cohort stability underlying Chapters~\ref{ch:parsimony_complexity}
+interpretability, cross-cohort stability, and pure-metadata clock-lag sensitivity underlying Chapters~\ref{ch:forensics_viterbi}, \ref{ch:parsimony_complexity},
 and~\ref{ch:uncertainty_conformal}. Every entry is transcribed directly from the sealed Stage~1--3
 JSON outputs and independent verification logs at commit \FrozenGitCommit{}.
 
@@ -146,6 +146,45 @@ historical \texttt{PAPER\_18} ($S=18$) cohort definitions on both evaluation ref
     \texttt{R3c} Ridge (439p) & 5.798 (0.490) & 8.102 (0.425) & 6.449 (0.493) & 8.255 (0.431) & 5.583 (0.527) & 7.118 (0.486) \\
     \texttt{R3b} MLP (14.6k) & 6.584 (0.481) & 8.515 (0.412) & 6.894 (0.478) & 8.500 (0.413) & 6.381 (0.492) & 7.684 (0.438) \\
     \texttt{R3a} TCN (15.8k) & 6.075 (0.466) & 8.498 (0.404) & 6.855 (0.423) & 8.772 (0.354) & 5.999 (0.417) & 7.842 (0.360) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Pure-Metadata Clock-Lag Stage~2 Sensitivity (\texttt{pool30\_sync})}
+\label{app:sec_clock_lag}
+
+Table~\ref{tab:app_clock_lag} evaluates the Stage~2 model ladder on \texttt{pool30\_sync} when the
+branch-neutral cross-correlation lag $\syncLag$ is replaced by the unadjusted EDF/radar file-header
+wall-clock offset $\tau_{\mathrm{meta}}$. Because unsynchronized acquisition clocks differ from
+$\syncLag$ by $+61$ to $+864\,\mathrm{s}$ across all $28$ sessions (dropping Session~\texttt{12.1} to zero
+valid overlap windows; $S=27$, $6{,}426$ windows), within-session dynamic correlation $\rWithin$
+collapses across every model to $0.094\text{--}0.133$. Notably, cohort-prior shrinkage regressors
+(\texttt{R3c}, \texttt{R3a}) match or slightly undercut the unaligned LOSO constant predictor
+($8.792\,\mathrm{bpm}$) only because compressing predictions toward the $\sim 49\,\mathrm{bpm}$
+cohort mean minimizes squared error against a temporally desynchronized target.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{5pt}
+  \caption{Stage~2 sensitivity on \texttt{pool30\_sync} under pure file-header metadata clock alignment
+  ($\tau_{\mathrm{meta}}$, $S=27$ non-empty sessions, $6{,}426$ valid \SI{1}{\hertz} windows) versus
+  branch-neutral alignment ($\syncLag$, $S=28$, $6{,}640$ windows).}
+  \label{tab:app_clock_lag}
+  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}X r rrr rr@{}}
+    \toprule
+    & & \multicolumn{3}{c}{\textbf{Metadata Clock Only ($\tau_{\mathrm{meta}}$, $S=27$)}} & \multicolumn{2}{c}{\textbf{Shared Lag ($\syncLag$, $S=28$)}} \\
+    \cmidrule(lr){3-5} \cmidrule(l){6-7}
+    Model & Params & $\rmseSess$ & $\rmsePool$ & $\rWithin$ & $\rmseSess$ & $\rWithin$ \\
+    \midrule
+    LOSO constant prior & 1 & 8.792 & 9.819 & 0.000 & 8.096 & 0.000 \\
+    \texttt{R0} locked HPSS-NLS & 0 & 10.428 & 11.159 & 0.123 & 7.817 & 0.423 \\
+    \texttt{R1a} online forward MMSE & 3 & 9.931 & 10.713 & 0.109 & 6.990 & 0.454 \\
+    \texttt{R2e} causal FilterSafe-8 & 8 & 9.753 & 10.551 & 0.125 & 6.849 & 0.465 \\
+    \texttt{R2g} equivariant CNN+HMM & 204 & 9.298 & 10.222 & 0.094 & 6.582 & 0.434 \\
+    \texttt{R3c} spectral ridge & 439 & 8.763 & 10.338 & 0.121 & 5.798 & 0.490 \\
+    \texttt{R3b} spectral MLP & 14,593 & 10.122 & 11.329 & 0.105 & 6.584 & 0.481 \\
+    \texttt{R3a} causal TCN & 15,817 & 8.425 & 10.171 & 0.133 & 6.075 & 0.466 \\
     \bottomrule
   \end{tabularx}
 \end{table}

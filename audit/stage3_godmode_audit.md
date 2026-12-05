@@ -18,7 +18,7 @@ Executed with zero statistical, LOPO, selective-risk, or conformal imports from 
 
 ## Gate 4 — Clean-Room WGN (`N=200`, `seed=20261011`), 5-Seed Surrogate & UCD OOD Audit: **PASS**
 - Clean-room OOD AUROC diffs (`U1..U6c`): WGN `0.00e+00`, 5-seed surrogates `0.00e+00`, UCD telemetry `0.00e+00` (`counts match: True`).
-- WGN AUROCs (`R2e`): `U3_Spec_Ent = 0.9796`, `U6a_Add_SQI = 0.9935`, `U6b_Geom_SQI = 0.9986`, `U6c_LOPO_SQI = 0.9635` (all `>= 0.95`).
+- WGN AUROCs (`R2e`): `U3_Spec_Ent = 0.9796`, `U6a_Add_SQI = 0.9935`, `U6b_Geom_SQI = 0.9986`, `U6c_LOPO_SQI = 0.9653` (all `>= 0.95`).
 
 ## Gate 5 — Clean-Room 5-Regime Finite-$K$ Conformal Audit: **PASS**
 - Clean-room `C1 / C2 / C3 / C4 / C5` conformal recomputation: `max diff = 0.00e+00` (`cross-cohort vacuity verified: True`).

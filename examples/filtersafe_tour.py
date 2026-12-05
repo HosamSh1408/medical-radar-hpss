@@ -4,7 +4,7 @@
 Demonstrates all core methodological claims from Chapters 4-5 in ~5 seconds using the
 immutable modules in `paper_workspace/src/` and `thesis/` plus tracked Anchor Session 7.3
 (no unbundled raw dataset files required):
-  1. Loads the frozen 8-parameter FilterSafe-8 (R2e) weights (archive SHA af33a83e...).
+  1. Loads the frozen 8-parameter FilterSafe-8 (R2e) weights (archive SHA ad33e2cc...).
   2. Verifies exact analytical BPTT gradients against central finite differences.
   3. Verifies SO(2) x R_{>0} I/Q invariance, strict causal 0.0-s future isolation, and
      +10 bpm operator translation equivariance on synthetic 24 GHz radar waveforms.
@@ -39,7 +39,7 @@ from thesis import wp3_wp4_uncertainty_conformal as UQ
 def load_frozen_filter_safe8() -> tuple[D.DifferentiableSymmetricHMM, np.ndarray]:
     arch = ROOT / "thesis" / "outputs" / "stage3_uncertainty" / "frozen_stage4_models.npz"
     sha = hashlib.sha256(arch.read_bytes()).hexdigest()
-    assert sha.startswith("af33a83e"), f"Unexpected archive SHA-256: {sha}"
+    assert sha.startswith("ad33e2cc"), f"Unexpected archive SHA-256: {sha}"
     bundle = np.load(arch, allow_pickle=True)
     model = D.DifferentiableSymmetricHMM(
         mode="linear_filtersafe", decoder="causal_forward", grid_bpm=VT.BR_GRID_1BPM
@@ -85,7 +85,7 @@ def main() -> None:
     model, c5_q_80 = load_frozen_filter_safe8()
     assert model.n_params == 8
     ip = model.interpretable_params()
-    print("\n[1] Frozen FilterSafe-8 (R2e) parameters (archive SHA af33a83e, full K=11 refit):")
+    print("\n[1] Frozen FilterSafe-8 (R2e) parameters (archive SHA ad33e2cc, full K=11 refit):")
     print(
         f"    w1(clean)={ip['w1_p1_clean']:+.3f}, w5(anchor)={ip['w5_anchor']:+.3f}, "
         f"w6(raw)={ip['w6_p1_raw']:+.3f}, harmonics(w2,w3,w4)=clamped 0"

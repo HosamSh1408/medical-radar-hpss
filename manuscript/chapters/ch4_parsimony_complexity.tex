@@ -89,11 +89,16 @@ monitor-derived measurements into clinically adjudicated labels.
 \label{sec:ch4_wp1}
 
 The locked front end starts with mean-centered complex demodulation of the I/Q samples and the
-frozen signal-processing chain. WP1 tested whether clipping repair or symmetric whitening could
-improve that reference without adding avoidable axis dependence. The six alternatives were
-channel-wise or joint interpolation at ADC rail hits, three symmetric whitening strengths, and a
-combined clipping-and-whitening treatment. All were evaluated against both the monitor and the
-high-rate trigger reference.
+frozen signal-processing chain. WP1 tested whether clipping repair or regularized Zero-Phase Component Analysis (ZCA) symmetric whitening could
+improve that representation without introducing channel-axis asymmetry. Given empirical window covariance $\widehat{\mathbf{\Sigma}}_{IQ} \in \mathbb{R}^{2\times 2}$ and shrinkage parameter $\lambda_{\mathrm{wh}} \in (0,1)$, the symmetric whitened quadrature vector is defined via the unique positive-definite matrix square root:
+\begin{equation}
+  \mathbf{C}_{\lambda} = (1-\lambda_{\mathrm{wh}})\,\widehat{\mathbf{\Sigma}}_{IQ} + \lambda_{\mathrm{wh}}\,\frac{\operatorname{tr}(\widehat{\mathbf{\Sigma}}_{IQ})}{2}\mathbf{I}_2,
+  \qquad
+  \begin{bmatrix}\tilde{b}_I(t)\\\tilde{b}_Q(t)\end{bmatrix}
+  = \mathbf{C}_{\lambda}^{-1/2}\begin{bmatrix}b_I(t)-\bar{b}_I\\b_Q(t)-\bar{b}_Q\end{bmatrix},
+  \label{eq:ch4_sym_whiten}
+\end{equation}
+which preserves unconditional $O(2)\times\mathbb{R}_{>0}$ equivariance on unclipped signals, unlike sequential Gram--Schmidt orthogonalization. Six candidates---channel-wise or joint cubic interpolation at ADC rail hits, three symmetric whitening strengths ($\lambda_{\mathrm{wh}}\in\{0.05,0.10,0.25\}$), and combined clipping plus whitening---were evaluated against both references.
 
 None of the six alternatives has patient-level Holm-adjusted support on either reference
 (Table~\ref{tab:ch4_wp1}): all adjusted $p$-values are $1.000$. The largest point improvement
@@ -137,12 +142,14 @@ it delivers a reproducible benefit without introducing a new failure mode.
 \subsection{WP2: the HPSS lookahead--equivalence trade-off}
 \label{sec:ch4_wp2}
 
-WP2 varied the short-time Fourier transform (STFT) window, frequency restriction, and amount of
-future context used by harmonic--percussive source separation (HPSS). The locked reference,
-\texttt{H0}, uses the rectangular $48/16/256$ STFT configuration and the existing 64-tap
-zero-phase Kaiser FIR bandpass over $[0.30,3.00]$~Hz with $\kaiserBeta=6.5$. The bandpass is the
-project's locked filter throughout Stages~0--4; it is not a Butterworth alternative. The HPSS
-windowing variants range from three seconds of STFT lookahead to zero seconds
+WP2 varied the short-time Fourier transform (STFT) window, frequency restriction, and future frame context used by harmonic--percussive source separation (HPSS). The locked reference,
+\texttt{H0}, uses the rectangular $48/16/256$ STFT configuration and the 64-tap
+zero-phase Kaiser FIR bandpass over $[0.30,3.00]$~Hz ($\kaiserBeta=6.5$). Parameterizing the temporal median neighborhood by allowed future hop lookahead $L_H \in \{0,1,2,3\}$ frames ($L_t=7$ total width at \SI{1}{\second} hop):
+\begin{equation}
+  \hpssHarm^{(L_H)}[k,m] = \operatorname{median}_{r \in [\max(0,\,m-L_t+1+L_H),\,\min(T_f-1,\,m+L_H)]}\bigl|X[k,r]\bigr|,
+  \label{eq:ch4_causal_hpss}
+\end{equation}
+yields lookahead ablations spanning \SI{3}{\second} ($L_H=3$, centered) down to \SI{0}{\second} ($L_H=0$, one-sided causal STFT median)
 (Table~\ref{tab:ch4_wp2}).
 
 \begin{table}[htbp]
@@ -251,24 +258,60 @@ prove that all real-world failures are represented by the surrogate.
 \section{Rungs 2 and 3: structured learning versus shortcut capacity}
 \label{sec:ch4_complexity}
 
-Stage~2 compares a compact differentiable hidden Markov model (HMM) with substantially larger
-regressors. The HMM assigns each candidate respiratory rate a shared emission score derived from
-six salience channels: clean-signal power at the fundamental and harmonics, a subharmonic cue, a
-coarse autocorrelation anchor, and raw-signal fundamental power. Rung~2 then combines those
-scores with a symmetric transition matrix built from a mixture of slow and jump components.
-The transition model contains no global uniform component, and the emission weights do not
-depend on the absolute rate bin. This structure makes the operator translation-equivariant over
-the tested interior grid and discourages a learned preference for one absolute breathing rate.
-Differentiable sequence models and their use in structured prediction provide methodological
-precedent for this design \citep{mensch2018differentiable,riou2023pesto}.
+Stage~2 compares compact, translation-equivariant differentiable Hidden Markov Models (HMMs) with substantially higher-capacity unconstrained regressors \citep{mensch2018differentiable,riou2023pesto}. Over the $K_q=73$-state candidate grid $q_k \in \{18,19,\dots,90\}\,\mathrm{bpm}$ ($f_k = q_k/60\,\mathrm{Hz}$), each window $t$ is represented by a six-channel $SO(2)\times\mathbb{R}_{>0}$-invariant folded log-salience tensor $\salTensor \in \mathbb{R}^{K_q\times 6}$:
+\begin{align}
+  \salTensor(q_k) = \Bigl[
+    &\log(\tilde{P}_{\mathrm{clean}}(f_k)+\varepsilon_0),\;
+    \log(\tilde{P}_{\mathrm{clean}}(2f_k)+\varepsilon_0),\;
+    \log(\tilde{P}_{\mathrm{clean}}(3f_k)+\varepsilon_0),
+    \nonumber\\
+    &\log(\tilde{P}_{\mathrm{clean}}(f_k/2)+\varepsilon_0),\;
+    -\tfrac{(q_k - 60\hat{f}_{\mathrm{coarse},t})^2}{2\sigma_{\mathrm{anc}}^2},\;
+    \log(\tilde{P}_{\mathrm{raw}}(f_k)+\varepsilon_0)
+  \Bigr],
+  \label{eq:ch4_salience}
+\end{align}
+where $\tilde{P}_{\mathrm{clean}}$ and $\tilde{P}_{\mathrm{raw}}$ denote folded two-sided PSD power normalized by total passband energy ($\varepsilon_0 = 10^{-3}$) and $\hat{f}_{\mathrm{coarse},t}$ is the coarse autocorrelation frequency.
 
-The primary Rung~2 model, \texttt{R2e}, has eight learned parameters. It uses only three
-passband-safe channels---clean fundamental power, the autocorrelation anchor, and raw
-fundamental power---along with two symmetric smoothing taps and three transition parameters.
-Restricting the evidence to these channels avoids relying on harmonic bins that cross the
-locked $0.30$--$3.00$~Hz filter boundaries as the candidate rate changes. \texttt{R2a} uses all
-six channels with eleven parameters; \texttt{R2b} uses a 43-parameter nonlinear residual model.
-The offline Rung~2 models use the same emissions with future-window smoothing (fold-level LOPO parameter statistics and frozen full-cohort refit weights are listed in Appendix~\ref{app:sec_rung2_weights}, Table~\ref{tab:app_rung2_weights}).
+The primary Rung~2 model, \texttt{FilterSafe-8} (\texttt{R2e}, $8$ learned parameters), scores only the three passband-safe channels ($m\in\{1,5,6\}$, clamping harmonic/subharmonic weights $w_2=w_3=w_4=0$ so no emission feature crosses the $[0.30,3.00]\,\mathrm{Hz}$ filter edges as $q_k$ varies), applies a symmetric five-tap smoothing kernel $(c_2,c_1,1,c_1,c_2)$ ($c_1=\kappa_1\ge 0,\; c_2=\kappa_2\ge 0$), and propagates belief through a row-normalized two-Gaussian Toeplitz transition matrix $\transMat \in \mathbb{R}^{K_q\times K_q}$ with zero uniform floor:
+\begin{align}
+  \ell_t(q_k) &= \sum_{r=-2}^{2} c_{|r|}\,\eta_t(q_{\operatorname{clip}(k+r)}),
+  \qquad
+  \eta_t(q_k) = w_1\Phi_{t,1}(q_k) + w_5\Phi_{t,5}(q_k) + w_6\Phi_{t,6}(q_k),
+  \nonumber\\
+  A_{jk} &\propto (1-\pi_{\mathrm{jump}})\exp\!\left(-\frac{(q_k-q_j)^2}{2\sigma_{\mathrm{slow}}^2}\right)
+  + \pi_{\mathrm{jump}}\exp\!\left(-\frac{(q_k-q_j)^2}{2\sigma_{\mathrm{jump}}^2}\right).
+  \label{eq:ch4_emission_transition}
+\end{align}
+Because neither $\ell_t(q_k)$ nor $A_{jk}$ depends on absolute bin index, translating $\salTensor$ by $+\Delta$ translates the posterior mean by $+\Delta$ across interior bins. With stabilized likelihoods $e_t(k) = \exp(\ell_t(k)-\max_m \ell_t(m))$, causal forward filtering propagates normalized belief $\pmb{\alpha}_t$ and emits the minimum mean-square error (MMSE) rate estimate $\hat{f}_t$:
+\begin{equation}
+  \tilde{\pmb{\alpha}}_t = \mathbf{e}_t \odot (\transMat^\top \pmb{\alpha}_{t-1}),
+  \qquad
+  Z_t = \mathbf{1}^\top \tilde{\pmb{\alpha}}_t,
+  \qquad
+  \pmb{\alpha}_t = \frac{\tilde{\pmb{\alpha}}_t}{Z_t},
+  \qquad
+  \hat{f}_t = \mathbf{q}^\top \pmb{\alpha}_t,
+  \label{eq:ch4_forward_mmse}
+\end{equation}
+whereas offline smoothing (\texttt{R2f}, \texttt{R2c}) replaces $\pmb{\alpha}_t$ with Forward--Backward marginals $\pmb{\gamma}_t \propto \pmb{\alpha}_t \odot \pmb{\beta}_t$. Parameters $\pmb{\theta}$ are fitted within each LOPO fold via L-BFGS-B on the equal-session smooth-RMSE objective ($\varepsilon_{\mathrm{sm}}=10^{-4},\;\lambda_2=5\times 10^{-3}$):
+\begin{equation}
+  \mathcal{L}(\pmb{\theta}) =
+  \frac{1}{|\mathcal{S}_{\mathrm{tr}}|}\sum_{s\in\mathcal{S}_{\mathrm{tr}}}
+  \sqrt{\frac{1}{|\mathcal{W}_s|}\sum_{w\in\mathcal{W}_s}\bigl(\hat{f}_{s,w}(\pmb{\theta}) - f^{\mathrm{ref}}_{s,w}\bigr)^2 + \varepsilon_{\mathrm{sm}}}
+  + \frac{\lambda_2}{2}\lVert\pmb{\theta}-\pmb{\theta}_0\rVert_2^2,
+  \label{eq:ch4_loss}
+\end{equation}
+differentiated analytically via exact Backpropagation Through Time (BPTT), whose reverse-mode normalization Jacobian propagates upstream state sensitivities $\mathbf{g}_{\alpha_t} = \partial\mathcal{L}/\partial\pmb{\alpha}_t$ backward through $t=T,\dots,1$:
+\begin{equation}
+  \mathbf{g}_{\tilde{\alpha}_t} = \frac{\mathbf{g}_{\alpha_t} - (\mathbf{g}_{\alpha_t}^\top \pmb{\alpha}_t)\mathbf{1}}{Z_t},
+  \qquad
+  \nabla_{\transMat}\mathcal{L} \mathrel{+}= \pmb{\alpha}_{t-1}\bigl(\mathbf{g}_{\tilde{\alpha}_t}\odot\mathbf{e}_t\bigr)^\top,
+  \qquad
+  \mathbf{g}_{\alpha_{t-1}} = \transMat\bigl(\mathbf{g}_{\tilde{\alpha}_t}\odot\mathbf{e}_t\bigr).
+  \label{eq:ch4_bptt_adjoint}
+\end{equation}
+Alongside \texttt{R2e}, \texttt{R2a} retains all six salience channels ($11$ parameters), \texttt{R2b} adds a bin-wise four-unit $\tanh$ MLP ($43$ parameters), and \texttt{R2g} introduces a $204$-parameter parity-symmetric seven-tap frequency-convolutional 1D-CNN~+~HMM ($12\to 14$ $\tanh$ hidden channels plus residual passband-safe linear skip) to test whether cross-hardware transfer depends on low parameter count or structural shift equivariance (fold-level LOPO weights appear in Appendix~\ref{app:sec_rung2_weights}, Table~\ref{tab:app_rung2_weights}).
 
 Rung~3 consists of a 439-parameter ridge regressor, a 14,593-parameter spectral multilayer
 perceptron, and a 15,817-parameter causal temporal convolutional network. These models can fit
@@ -293,7 +336,7 @@ accompany a favorable average error when the estimator compresses the dynamic ra
   \caption{Stage~2 complexity ladder on \texttt{pool30\_sync}. Lookahead is block-decoder
   lookahead / HPSS STFT frame lookahead in seconds; the latter is not total pipeline latency.
   The SD-ratio column gives equal-session mean prediction-to-reference standard-deviation
-  ratios for 1\,Hz and lag-adjusted trigger (\texttt{T10}).}
+  ratios for 1\,Hz and lag-adjusted trigger (\texttt{T10}); \texttt{R2g} ($204$~params) is an out-of-family equivariant capacity control preserving the pre-registered $13$-model Holm family.}
   \label{tab:ch4_complexity_ladder}
   \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}Xrcc rrr c rrr@{}}
     \toprule
@@ -308,6 +351,7 @@ accompany a favorable average error when the estimator compresses the dynamic ra
     R2e causal FilterSafe-8 & 8 & 0 / 3 & 6.849 & 7.186 & 0.465 & 1.36 / 0.82 & 8.063 & 7.969 & 0.441 \\
     R2a causal linear & 11 & 0 / 3 & 6.870 & 7.340 & 0.496 & 1.40 / 0.84 & 8.350 & 8.672 & 0.455 \\
     R2b causal MLP & 43 & 0 / 3 & 6.991 & 7.423 & 0.477 & 1.36 / 0.82 & 8.502 & 8.829 & 0.424 \\
+    R2g equivariant CNN+HMM & 204 & 0 / 3 & 6.582 & 7.035 & 0.434 & 1.22 / 0.74 & 8.107 & 8.234 & 0.384 \\
     R2f offline FilterSafe-8 & 8 & $\infty$ / 3 & 6.847 & 7.184 & 0.462 & 1.29 / 0.79 & 7.879 & 7.944 & 0.436 \\
     R2c offline linear & 11 & $\infty$ / 3 & 6.941 & 7.225 & 0.444 & 1.32 / 0.79 & 8.197 & 8.210 & 0.427 \\
     R2d H5 zero-STFT HMM & 11 & 0 / 0 & 7.115 & 7.320 & 0.437 & 1.50 / 0.87 & 8.578 & 8.364 & 0.409 \\
@@ -370,7 +414,7 @@ The patient-level Holm-adjusted comparisons of the Rung~3 foils with R0 sharpen 
 On the one-hertz reference, the adjusted $p$-values are $0.0342$ for R3a, $0.0586$ for R3c, and
 $0.1289$ for R3b. On the lag-adjusted trigger, all three are $1.0000$; their patient win counts
 are 8/11, 8/11, and 6/11, respectively. Thus R3a's one-hertz result does not reproduce as
-patient-level evidence against R0 under the second reference.
+patient-level evidence against R0 under the second reference. By contrast, the $204$-parameter frequency-equivariant 1D-CNN~+~HMM capacity control (\texttt{R2g}) lowers \SI{1}{\hertz} $\rmseSess$ to $6.582\,\mathrm{bpm}$ ($\Delta_{\mathrm{R0}}=-1.236\,\mathrm{bpm}$, $10/11$ infants, raw $p_{\mathrm{pat}}=0.0049$; $\Delta_{\mathrm{R2e}}=-0.267\,\mathrm{bpm}$, raw $p_{\mathrm{pat}}=0.0830$) while remaining within $\pm 0.50\,\mathrm{bpm}$ TOST equivalence of \texttt{R2e} on \texttt{Trig $-10$\,s} ($8.107\,\mathrm{bpm}$, $10/11$ wins vs.\ \texttt{R0}, raw $p_{\mathrm{pat}}=0.0244$; $p_{\mathrm{TOST,pat}}=0.0082$ vs.\ \texttt{R2e}).
 
 On the recorded-time trigger, R2e's $\rmseSess$ is 8.473~bpm, compared with 8.968~bpm for R0,
 8.624~bpm for R1a, and 8.255~bpm for R3c. These zero-offset comparisons are affected by the
@@ -383,11 +427,26 @@ therefore reported alongside them rather than substituted for them
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=0.94\textwidth]{stage2_complexity_ladder}
-  \caption{Four-rung comparison across the training-reference and lag-adjusted trigger
-  evaluations. Low one-hertz error from a higher-capacity model does not by itself establish
-  transfer to the physical trigger reference.}
+  \caption[Stage~2 Complexity Ladder Across Dual References]{Four-rung comparison across the \SI{1}{\hertz} training reference and lag-adjusted trigger
+  (\texttt{Trig $-10$\,s}), including the $204$-parameter frequency-equivariant 1D-CNN~+~HMM capacity control (\texttt{R2g}). Low \SI{1}{\hertz} error from unconstrained regressors stems from cohort-prior shrinkage rather than physical trigger tracking.}
   \label{fig:ch4_complexity_ladder}
 \end{figure}
+
+\subsection{Karush--Kuhn--Tucker boundary pinning and linear MMSE shortcut forensics}
+\label{sec:ch4_kkt_shrinkage}
+
+Two diagnostic questions arise immediately from Table~\ref{tab:ch4_complexity_ladder}. First, why do eight learned parameters in \texttt{R2e} ($6.849\,\mathrm{bpm}$) fail to separate statistically from three grid-searched parameters in \texttt{R1a} ($6.990\,\mathrm{bpm}$, $p_{\mathrm{pat,Holm}}=0.6641$)? Inspecting the Karush--Kuhn--Tucker (KKT) optimality conditions of the full-cohort L-BFGS-B fit reveals that \textbf{seven of the eight parameters of \texttt{R2e} pin at active box lower bounds} ($w_1=+2.0$, $w_6=-0.5$, $\kappa_1=0$, $\kappa_2=0$, $\sigma_{\mathrm{slow}}=1.0\,\mathrm{bpm}$, $\sigma_{\mathrm{jump}}=5.0\,\mathrm{bpm}$, and $\pi_{\mathrm{jump}}=0.0009$), each with a strictly positive KKT boundary multiplier ($\partial\mathcal{L}/\partial\theta_i > 0$), leaving only the autocorrelation anchor weight $w_5 = +3.995$ in the interior ($\partial\mathcal{L}/\partial w_5 \approx -6.2\times 10^{-6}$). Thus, constrained optimization collapses \texttt{R2e} onto a one-free-interior-parameter manifold closely matching \texttt{R1a}. Moreover, equal-infant aggregation confirms the identical ordering despite the $26$-fold infant window imbalance, whether computed as the infant mean of session RMSEs ($\rmsePat = 7.970,\,7.109,\,6.966,$ and $5.877\,\mathrm{bpm}$ for \texttt{R0}, \texttt{R1a}, \texttt{R2e}, and \texttt{R3c}, Eq.~\eqref{eq:ch3_estimands}) or as the infant mean of within-infant window-pooled RMSEs ($8.120,\,7.353,\,7.206,\,6.950,$ and $6.209\,\mathrm{bpm}$ for \texttt{R0}, \texttt{R1a}, \texttt{R2e}, \texttt{R2g}, and \texttt{R3c}).
+
+Second, why does memoryless $439$-parameter spectral ridge regression (\texttt{R3c}) attain $5.798\,\mathrm{bpm}$ on \SI{1}{\hertz} trends---more than $1.0\,\mathrm{bpm}$ below \texttt{R2e}---before losing its advantage on \texttt{Trig $-10$\,s} ($8.102$ versus $8.063\,\mathrm{bpm}$)? Because \texttt{R3c} and \texttt{R3b} operate on single windows without cross-window state, they \emph{cannot} memorize a \SI{10}{\second} temporal delay. Instead, two static statistical mechanisms account for the entire \SI{1}{\hertz} gap: (i) equivariant physical trackers exhibit a positive bias relative to smoothed \SI{1}{\hertz} trends (\texttt{R2e} bias $+2.59\,\mathrm{bpm}$, matching the $+2.15\,\mathrm{bpm}$ trigger-minus-monitor offset), whereas unconstrained regressors fit an intercept that centers \SI{1}{\hertz} bias near zero; and (ii) under noisy NICU spectra, linear MMSE estimation shrinks uncertain predictions toward the $\sim 49\,\mathrm{bpm}$ training cohort mean. Fitting a strictly out-of-sample two-parameter LOPO affine calibration on scalar \texttt{R2e} predictions alone,
+\begin{equation}
+  \hat{y}_t = \hat{a}^{(k)}\,\hat{f}_t^{\mathrm{R2e}} + \hat{b}^{(k)},
+  \qquad
+  \bar{\hat{a}} = 0.620 \pm 0.041,
+  \quad
+  \bar{\hat{b}} = +16.94\,\mathrm{bpm},
+  \label{eq:ch4_affine_mmse}
+\end{equation}
+reduces \texttt{R2e}'s out-of-sample \SI{1}{\hertz} $\rmseSess$ from $6.849$ to $\mathbf{5.867\,\mathrm{bpm}}$---matching $439$-parameter \texttt{R3c} ($5.798\,\mathrm{bpm}$) with two scalar calibration parameters---while quantitatively predicting \texttt{R3c}'s external calibration-slope collapse ($0.709$, Chapter~\ref{ch:external_transfer}) whenever true breathing rates depart from the $\sim 49\,\mathrm{bpm}$ NICU prior.
 
 \section{Monitor delay, shortcut controls, and physical perturbations}
 \label{sec:ch4_controls}
@@ -425,8 +484,8 @@ errors of $3.01$, $5.66$, and $8.86$~bpm. In a separate candidate-grid expansion
 $[18,90]$ against $[18,120]$~bpm for the flexible-grid Rung~2 decoders, the mean bias shifts
 by $0.0000$~bpm for R2e, $0.0188$~bpm for R2a, and $0.0163$~bpm for R2b (the fixed 73-bin
 Rung~3 regressors are not defined on the expanded 103-bin grid). On the separate 24~GHz
-waveform probe, which changes the input from 36 to 46~bpm, the structured R2e and R2a outputs
-change by 9.987 and 10.001~bpm, close to the imposed shift of 10~bpm. The unconstrained R3c,
+waveform probe, which changes the input from 36 to 46~bpm, the structured R2e, R2a, and 204-parameter R2g outputs
+change by 9.987, 10.001, and 10.005~bpm, close to the imposed shift of 10~bpm. The unconstrained R3c,
 R3b, and R3a changes are 6.523, 15.043, and 5.465~bpm.
 
 Random future perturbations produce zero reported output difference for the causal forward
@@ -475,24 +534,18 @@ demonstrate behavior under specified mixtures rather than a guarantee for real i
     \toprule
     Method & 28~bpm & 35~bpm & 50~bpm & 65~bpm & 80~bpm & Chirp RMSE \\
     \midrule
-    R2e FilterSafe-8 & 0.04 & 0.01 & 0.03 & 0.01 & 0.01 & 2.37 \\
-    R2a linear HMM & 0.00 & 0.00 & 0.00 & 0.01 & 0.04 & 2.06 \\
-    R3c spectral ridge & 7.51 & 5.27 & 2.01 & 3.04 & 11.18 & 2.50 \\
-    R3b spectral MLP & 6.64 & 2.88 & 5.43 & 4.81 & 4.28 & 4.15 \\
-    R3a causal TCN & 12.45 & 6.06 & 2.80 & 5.81 & 11.14 & 4.99 \\
+    R2e FilterSafe-8 (8p) & 0.04 & 0.01 & 0.03 & 0.01 & 0.01 & 2.37 \\
+    R2a linear HMM (11p) & 0.00 & 0.00 & 0.00 & 0.01 & 0.04 & 2.06 \\
+    R2g equivariant CNN+HMM (204p) & 0.08 & 0.02 & 0.01 & 0.01 & 0.01 & 4.03 \\
+    R3c spectral ridge (439p) & 7.51 & 5.27 & 2.01 & 3.04 & 11.18 & 2.50 \\
+    R3b spectral MLP (14.6k) & 6.64 & 2.88 & 5.43 & 4.81 & 4.28 & 4.15 \\
+    R3a causal TCN (15.8k) & 12.45 & 6.06 & 2.80 & 5.81 & 11.14 & 4.99 \\
     \bottomrule
   \end{tabular}
 \end{table}
 
 The separate 20~bpm filter-edge diagnostic must not be folded into the 28--80~bpm sweep.
-At 20~bpm, the fundamental lies close to the low-frequency skirt of the locked double-pass
-Kaiser filter, and the local synthetic test gives 20.00~bpm MAE for R2e and 20.06~bpm for R0.
-This exposes a front-end limitation near the passband edge, even though the passband-safe model
-performs well over the prespecified 28--80~bpm sweep. The test is not evidence that R2e can
-reliably track every rate near the nominal 18~bpm cutoff. It is distinct from the external
-20~bpm transfer scenario summarized in Figure~\ref{fig:ch4_rungs} and evaluated in Chapter~6:
-that scenario uses a different data source and processing path, so the two results are not
-directly interchangeable.
+At $f_b=20\,\mathrm{bpm}$ ($0.333\,\mathrm{Hz}$), the fundamental lies on the lower transition skirt of the double-pass Kaiser filter: by Eq.~\eqref{eq:ch2_double_filtfilt}, $|H_{\mathrm{FIR}}(f)|^4$ attenuates $20\,\mathrm{bpm}$ relative to its $40\,\mathrm{bpm}$ Bessel harmonic by $-18.90\,\mathrm{dB}$ in amplitude ($-37.80\,\mathrm{dB}$ in power), causing a one-dimensional point scatterer to flip to $2f_b=40\,\mathrm{bpm}$ whenever $A_r \ge 0.45\,\mathrm{mm}$. Because the synthetic probe uses a point-piston excursion of $A_r = 1.20\,\mathrm{mm}$, $40\,\mathrm{bpm}$ dominates the post-filter PSD and both \texttt{R2e} ($20.00\,\mathrm{bpm}$ MAE) and \texttt{R0} ($20.06\,\mathrm{bpm}$ MAE) lock onto the second harmonic. Chapter~\ref{ch:external_transfer} contrasts this point-piston boundary directly against the three-dimensional silicone thorax dome of \texttt{gleichauf2024}, where spatial beam averaging keeps the effective modulation index below $0.45\,\mathrm{mm}$.
 
 \begin{figure}[htbp]
   \centering

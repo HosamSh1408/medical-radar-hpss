@@ -5,7 +5,7 @@
       "checked_frozen_files": 154,
       "bad_files": [],
       "bad_caches": [],
-      "git_status_checked": false,
+      "git_status_checked": true,
       "git_frozen_dirs_clean": true,
       "external_data_untouched": true,
       "external_data_file_count": 52,
@@ -67,6 +67,13 @@
           "n_at_maxiter": 3,
           "median_nit": 178.0,
           "max_nit": 200
+        },
+        "r2g": {
+          "maxiter": 120,
+          "n_converged": 9,
+          "n_at_maxiter": 2,
+          "median_nit": 93.0,
+          "max_nit": 120
         },
         "r2f": {
           "maxiter": 200,

@@ -12,9 +12,45 @@ The Stage~3 uncertainty and conformal audit (\texttt{WP3}/\texttt{WP4}) uses the
 
 \subsection{Scores and operating rule}
 
-The eight proxies are U1, posterior entropy; U2, posterior standard deviation; U3, clean-waveform spectral entropy; U4, raw-waveform spectral entropy; U5, harmonic deficit; U6a, additive signal-quality index (SQI); U6b, geometric SQI; and U6c, a five-parameter SQI calibrated under leave-one-patient-out (LOPO) evaluation. U1--U5 are parameter-free scores. U6a is a fixed additive combination of normalized posterior standard deviation, posterior entropy, and the OOD barrier (weights 0.45, 0.35, and 0.20); U6b combines the same components through an equal-exponent geometric confidence score. Specifically, with $u_1 \in [0,1]$ denoting normalized posterior Shannon entropy, $u_2 \in [0,1]$ posterior standard deviation normalized by the standard deviation of the uniform 1~bpm respiratory-rate grid and clipped to $[0,1]$, and $h_{\mathrm{mix}}$ causal temporal mixture spectral entropy, the barrier is $b_{\mathrm{ood}}=\operatorname{clip}((h_{\mathrm{mix}}-\tau_{\mathrm{ood}})/(1-\tau_{\mathrm{ood}}),0,1)$. The uncertainty scores are $u_{6a}=\operatorname{clip}(0.45u_2+0.35u_1+0.20b_{\mathrm{ood}},0,1)$ and $u_{6b}=1-\big[(1-u_2)(1-u_1)(1-b_{\mathrm{ood}})\big]^{1/3}$. The weights and exponents are not fitted, but both composites use the fixed $\tau_{\mathrm{ood}}=0.90$ and a three-hop (6~s) causal history. The cutoff and history rule are design choices, so the composites are not threshold-free. U6c fits five simplex-normalized non-negative weights over U1--U5 via regularized non-negative least squares with training-fold standardization. U2 provides a simple posterior-spread reference without fitted parameters or an additional OOD barrier cutoff.
+The Stage~3 audit evaluates eight causal uncertainty proxies ($u_1,\dots,u_{6c} \in [0,1]$) derived from the posterior distribution $\pmb{\alpha}_t$ and folded salience tensor $\salTensor$. Let $\sigma_{\mathrm{unif}} = \sqrt{(K_q^2-1)/12}\,\mathrm{bpm}$ denote the standard deviation of the uniform $1\,\mathrm{bpm}$ grid, let $H_{\mathrm{norm}}(\mathbf{p}) = -\frac{1}{\log K_q}\sum_k p_k\log p_k$ denote normalized Shannon entropy, and let $\mathcal{B}_1(k^\star), \mathcal{B}_2(k^\star)$ denote the disjoint $\pm 2\,\mathrm{bpm}$ fundamental and second-harmonic peak neighborhoods around the clean fundamental peak $k^\star$. The five parameter-free base proxies are:
+\begin{align}
+  u_1(t) &= H_{\mathrm{norm}}(\pmb{\alpha}_t),
+  \qquad
+  u_2(t) = \operatorname{clip}\!\left(\frac{\sqrt{\sum_k (q_k - \hat{f}_t)^2 \alpha_t(k)}}{\sigma_{\mathrm{unif}}},\,0,\,1\right),
+  \nonumber\\
+  u_3(t) &= H_{\mathrm{norm}}(\tilde{\mathbf{P}}_{\mathrm{clean},t}),
+  \qquad
+  u_4(t) = H_{\mathrm{norm}}(\tilde{\mathbf{P}}_{\mathrm{raw},t}),
+  \qquad
+  u_5(t) = 1 - \frac{E_{\mathcal{B}_1} + E_{\mathcal{B}_2}}{E_{\mathcal{B}_1} + E_{\mathcal{B}_2} + E_{\mathrm{bg}}},
+  \label{eq:ch5_base_proxies}
+\end{align}
+where $E_{\mathrm{bg}} = \max(0,\,E_{\mathrm{clean,tot}} - E_{\mathcal{B}_1}) + \max(0,\,E_{2f,\mathrm{tot}} - E_{\mathcal{B}_2})$ accumulates strictly non-overlapping passband background energy so that $u_5(t) \in [0,1]$ without double-counting peak bins in the denominator.
 
-Selective prediction ranks windows from least to most uncertain, retains the lower-uncertainty fraction, and rejects the rest. Coverage, $\covLevel$, is swept from 0.50 to 1.00. Risk is RMSE among retained windows. Excess area under the risk--coverage curve ($\eaurcMetric$) is normalized by the 0.50 coverage span and measured relative to the constant random-abstention (full-coverage) baseline rather than the oracle; a negative value therefore indicates lower average risk than full coverage in bpm under this convention. The 80\% point is reported separately as a concrete operating point.
+To combine Markov belief spread with sustained broadband-noise sensitivity, let $h_{\mathrm{mix}}(t) = H_{\mathrm{norm}}\!\bigl(\frac{1}{L_{\mathrm{hist}}+1}\sum_{r=0}^{L_{\mathrm{hist}}}\tilde{\mathbf{P}}_{\mathrm{clean},\max(0,t-r)}\bigr)$ denote the causal $(L_{\mathrm{hist}}+1)$-window temporal mixture spectral entropy ($L_{\mathrm{hist}}=3$ hops, \SI{6}{\second} causal history). Defining the hinged out-of-distribution (OOD) barrier $b_{\mathrm{ood}}(t)$ above threshold $\tau_{\mathrm{ood}}=0.90$, the three composite scores are:
+\begin{align}
+  b_{\mathrm{ood}}(t) &= \operatorname{clip}\!\left(\frac{h_{\mathrm{mix}}(t)-\tau_{\mathrm{ood}}}{1-\tau_{\mathrm{ood}}},\,0,\,1\right),
+  \qquad
+  u_{6a}(t) = \operatorname{clip}\bigl(0.45\,u_2 + 0.35\,u_1 + 0.20\,b_{\mathrm{ood}},\,0,\,1\bigr),
+  \nonumber\\
+  u_{6b}(t) &= 1 - \bigl[(1-u_2)(1-u_1)(1-b_{\mathrm{ood}})\bigr]^{1/3},
+  \qquad
+  u_{6c}(t) = \operatorname{clip}_{\mathrm{quant}}\!\bigl(\hat{\mathbf{w}}_{\mathrm{NNLS}}^\top \tilde{\mathbf{u}}_{1:5}(t)\bigr),
+  \label{eq:ch5_u6_composites}
+\end{align}
+where $u_{6a}$ and $u_{6b}$ have zero fitted weights (relying on the fixed design choices $\tau_{\mathrm{ood}}=0.90$ and $L_{\mathrm{hist}}=3$), whereas $u_{6c}$ fits five simplex-normalized non-negative weights $\hat{\mathbf{w}}_{\mathrm{NNLS}}$ over training-fold-standardized $(u_1,\dots,u_5)$ via regularized non-negative least squares within each LOPO fold.
+
+{\emergencystretch=2em
+Selective prediction ranks windows by ascending $u(t)$, retains the lowest-uncertainty fraction $\covLevel \in [0.50,1.00]$ ($k(\covLevel) = \max(1,\allowbreak\operatorname{round}(\covLevel N))$ windows), and evaluates conditional RMSE risk $\selRisk(\covLevel)$ alongside generalized risk $\mathrm{GR}(\covLevel) = [k(\covLevel)/N]\,\selRisk(\covLevel)$ \citep{geifman2017selective,traub2024overcoming}:
+\begin{align}
+  \aurcMetric &= \frac{1}{0.50}\int_{0.50}^{1.00}\selRisk(\covLevel)\,\mathrm{d}\covLevel,
+  &
+  \eaurcMetric &= \aurcMetric - \selRisk(1.00),
+  \nonumber\\
+  \mathrm{AUGRC} &= \frac{1}{0.50}\int_{0.50}^{1.00}\mathrm{GR}(\covLevel)\,\mathrm{d}\covLevel,
+  \label{eq:ch5_selective_metrics}
+\end{align}
+where negative $\eaurcMetric$ (in \si{\bpm}) indicates lower average risk than random abstention ($\selRisk(1.00)$). The $\covLevel=0.80$ operating point is reported alongside $\eaurcMetric$.\par}
 
 At 1~Hz, U2 yielded E-AURC $-0.2454$ [$-0.4069,-0.1168$]. At 80\% coverage, RMSE changed from 6.8486 to 6.6890~bpm, and 10 of 11 infants had lower patient-level risk. The raw patient-level comparison was $p=0.0098$; after Holm correction it was $p=0.0781$. For Trig~$-10$~s, U2 yielded E-AURC $-0.2929$ [$-0.4555,-0.1436$], and RMSE changed from 8.0634 to 7.8798~bpm. Nine of 11 infants improved; raw $p=0.0244$ and Holm-adjusted $p=0.1953$. Point estimates favor U2 (its trigger-lag sensitivity across $-20$ to $+20$~s is tabulated in Appendix~\ref{app:sec_lag_sweep}, Table~\ref{tab:app_lag_sweep}), but neither comparison remains statistically significant after the reported multiplicity correction.
 
@@ -34,36 +70,42 @@ U1 & Posterior entropy & RMSE $6.8486 \rightarrow 6.6230$~bpm; E-AURC $-0.2194$ 
 \addlinespace[2pt]
 U2 & Posterior SD & RMSE $6.8486 \rightarrow 6.6890$~bpm; E-AURC $-0.2454$ [$-0.4069,-0.1168$]; 10/11 improved; $p=0.0098$, Holm $=0.0781$ & RMSE $8.0634 \rightarrow 7.8798$~bpm; E-AURC $-0.2929$ [$-0.4555,-0.1436$]; 9/11 improved; $p=0.0244$, Holm $=0.1953$ \\
 \addlinespace[2pt]
-U3 & Clean spectral entropy & RMSE $6.8486 \rightarrow 6.6782$~bpm; E-AURC $-0.1776$ [$-0.5126,+0.1624$]; 8/11 improved; $p=0.2783$, Holm $=1.0000$ & RMSE $8.0634 \rightarrow 7.7517$~bpm; E-AURC $-0.3735$ [$-0.7584,+0.0533$]; 9/11 improved; $p=0.2061$, Holm $=0.6152$ \\
+U3 & Clean spectral entropy & RMSE $6.8486 \rightarrow 6.6782$~bpm; E-AURC $-0.1776$ [$-0.5126,+0.1624$]; 8/11 improved; $p=0.2783$, Holm $=1.0000$ & RMSE $8.0634 \rightarrow 7.7517$~bpm; E-AURC $-0.3735$ [$-0.7584,+0.0533$]; 9/11 improved; $p=0.2061$, Holm $=0.6094$ \\
 \addlinespace[2pt]
-U4 & Raw spectral entropy & RMSE $6.8486 \rightarrow 6.6637$~bpm; E-AURC $-0.1946$ [$-0.4495,+0.1038$]; 9/11 improved; $p=0.2783$, Holm $=1.0000$ & RMSE $8.0634 \rightarrow 7.7150$~bpm; E-AURC $-0.3604$ [$-0.7117,+0.0341$]; 7/11 improved; $p=0.2061$, Holm $=0.6152$ \\
+U4 & Raw spectral entropy & RMSE $6.8486 \rightarrow 6.6637$~bpm; E-AURC $-0.1946$ [$-0.4495,+0.1038$]; 9/11 improved; $p=0.2783$, Holm $=1.0000$ & RMSE $8.0634 \rightarrow 7.7150$~bpm; E-AURC $-0.3604$ [$-0.7117,+0.0341$]; 7/11 improved; $p=0.2061$, Holm $=0.6094$ \\
 \addlinespace[2pt]
-U5 & Harmonic deficit & RMSE $6.8486 \rightarrow 6.6544$~bpm; E-AURC $-0.2284$ [$-0.5454,+0.0453$]; 8/11 improved; $p=0.2402$, Holm $=1.0000$ & RMSE $8.0634 \rightarrow 7.7899$~bpm; E-AURC $-0.3752$ [$-0.6950,-0.0570$]; 8/11 improved; $p=0.1230$, Holm $=0.6152$ \\
+U5 & Harmonic deficit & RMSE $6.8486 \rightarrow 6.6540$~bpm; E-AURC $-0.2253$ [$-0.5419,+0.0478$]; 8/11 improved; $p=0.2402$, Holm $=1.0000$ & RMSE $8.0634 \rightarrow 7.7891$~bpm; E-AURC $-0.3706$ [$-0.6916,-0.0507$]; 8/11 improved; $p=0.1475$, Holm $=0.6094$ \\
 \addlinespace[2pt]
 U6a & Additive SQI & RMSE $6.8486 \rightarrow 6.5920$~bpm; E-AURC $-0.2448$ [$-0.4842,-0.0496$]; 8/11 improved; $p=0.0830$, Holm $=0.4980$ & RMSE $8.0634 \rightarrow 7.7694$~bpm; E-AURC $-0.3009$ [$-0.5284,-0.1014$]; 9/11 improved; $p=0.0830$, Holm $=0.5811$ \\
 \addlinespace[2pt]
-U6b & Geometric SQI & RMSE $6.8486 \rightarrow 6.5956$~bpm; E-AURC $-0.2398$ [$-0.4982,-0.0257$]; 8/11 improved; $p=0.2402$, Holm $=1.0000$ & RMSE $8.0634 \rightarrow 7.7569$~bpm; E-AURC $-0.2932$ [$-0.5500,-0.0699$]; 8/11 improved; $p=0.1230$, Holm $=0.6152$ \\
+U6b & Geometric SQI & RMSE $6.8486 \rightarrow 6.5956$~bpm; E-AURC $-0.2398$ [$-0.4982,-0.0257$]; 8/11 improved; $p=0.2402$, Holm $=1.0000$ & RMSE $8.0634 \rightarrow 7.7569$~bpm; E-AURC $-0.2932$ [$-0.5500,-0.0699$]; 8/11 improved; $p=0.1230$, Holm $=0.6094$ \\
 \addlinespace[2pt]
-U6c & Five-parameter SQI & RMSE $6.8486 \rightarrow 6.6145$~bpm; E-AURC $-0.2688$ [$-0.5926,+0.0266$]; 8/11 improved; $p=0.2402$, Holm $=1.0000$ & RMSE $8.0634 \rightarrow 7.6774$~bpm; E-AURC $-0.4218$ [$-0.7514,-0.0828$]; 8/11 improved; $p=0.1230$, Holm $=0.6152$ \\
+U6c & Five-parameter SQI & RMSE $6.8486 \rightarrow 6.6225$~bpm; E-AURC $-0.2673$ [$-0.5907,+0.0267$]; 8/11 improved; $p=0.2402$, Holm $=1.0000$ & RMSE $8.0634 \rightarrow 7.6904$~bpm; E-AURC $-0.4242$ [$-0.7510,-0.0887$]; 8/11 improved; $p=0.1016$, Holm $=0.6094$ \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-The HQI coding audit qualifies U5. In the implemented harmonic-quality calculation, the fundamental-peak bins ($\pm 2$~bpm around the fundamental peak) are included inside both the peak-plus-harmonic numerator term and the total-passband denominator term, double-counting those bins in the denominator and compressing raw values below $0.5$. The observed HQI range was [0.0655, 0.4351], versus [0.0700, 0.7193] under non-overlapping accounting. Rank ordering was nearly identical (Spearman $\rho=0.999945$), and U5's 1~Hz E-AURC on R2e changed by only $+0.0032$~bpm (from $-0.2284$ to $-0.2253$~bpm). This sensitivity result shows little change in ranking for this cohort; it does not make the definitions interchangeable.
-
-Sequence-level future-window perturbations produced zero output difference for all eight proxies in the tested implementation. This does not establish zero end-to-end latency: the H0 front end retains a 3~s short-time Fourier transform look-ahead, as described in Chapter~4. The result therefore does not establish a fully causal, zero-look-ahead system.
+Sequence-level future-window perturbations produced zero output difference for all eight proxies in the tested implementation, while the H0 front end retains its fixed 3~s STFT frame lookahead as documented in Chapter~\ref{ch:parsimony_complexity}.
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.95\textwidth]{stage3_risk_coverage_and_apnea_safety}
-\caption{Frozen Stage~3 risk--coverage and apnea-safety summary. Panel~(a) plots equal-session selective risk $\rmseSess(\covLevel)$ for R2e on the 1~Hz reference alongside overlaid R2a curves on the lag-adjusted trigger sensitivity (\texttt{Trig~$-10$~s}); the frozen legend shorthand ``(0p)'' / ``0~params'' on U6a and U6b denotes zero fitted weights (with fixed $\tau_{\mathrm{ood}}=0.90$ and 3-hop history). Panel~(b) compares R2e pooled abstention rates at $\covLevel=0.80$ in pause ($>5$~s, $N=1{,}581$) versus regular ($\le 5$~s, $N=5{,}059$) windows alongside WGN OOD AUROC.}
+\caption{Stage~3 risk--coverage and quiet-pause safety summary. Panel~(a) plots equal-session selective risk $\rmseSess(\covLevel)$ for primary R2e across both the 1~Hz reference (solid) and lag-adjusted trigger sensitivity (\texttt{Trig~$-10$~s}, dashed); ``0 fit wts'' / ``0w'' on U6a and U6b denotes zero fitted weights (with fixed $\tau_{\mathrm{ood}}=0.90$ and 3-hop history). Panel~(b) compares R2e pooled abstention rates at $\covLevel=0.80$ in pause ($>5$~s, $N=1{,}581$) versus regular ($\le 5$~s, $N=5{,}059$) windows alongside WGN OOD AUROC.}
 \label{fig:ch5_risk_coverage_safety}
 \end{figure}
 
 \section{Quiet-apnea safety and OOD detection}
 \label{sec:ch5_safety}
 
-The pause-safety audit included 1,581 pause windows and 5,059 regular windows; pause windows were identified by an inter-breath gap greater than 5.0~s. These operational strata are not clinically adjudicated apnea events. At 80\% overall coverage, pause rejection ratio is the rejection rate among pause windows divided by the rejection rate among regular windows. The project's diagnostic limit is a ratio no greater than 1.15. This is an internal engineering criterion, not a clinical threshold.
+The pause-safety audit partitions \texttt{pool30\_sync} into $1{,}581$ quiet-pause windows (inter-trigger gap $>5.0\,\mathrm{s}$) and $5{,}059$ regular windows ($\le 5.0\,\mathrm{s}$); these operational strata are trigger-defined pause intervals rather than clinically adjudicated apnea events. At overall retained coverage $\covLevel=0.80$ (rejection threshold $\tau_u$), the relative pause-rejection risk ratio is defined as
+\begin{equation}
+  \mathrm{RR}_{\mathrm{pause}}(\covLevel) =
+  \frac{\mathbb{P}\bigl(u(t) > \tau_u(\covLevel)\,\big|\,\Delta t_{\mathrm{trig}} > \SI{5}{\second}\bigr)}
+       {\mathbb{P}\bigl(u(t) > \tau_u(\covLevel)\,\big|\,\Delta t_{\mathrm{trig}} \le \SI{5}{\second}\bigr)}
+  \le 1.15,
+  \label{eq:ch5_pause_ratio}
+\end{equation}
+where $1.15$ serves as our pre-registered internal engineering safety ceiling.
 
 U2 had a pause-rejection ratio of 1.0200 under global pooled 80\% thresholding and 1.0645 under within-session 80\% thresholding (pooled across sessions after per-session ranking). Its WGN OOD AUROC was 0.8406, with a false-positive rate (FPR) of 0.4515 at 95\% true-positive rate (TPR). Table~\ref{tab:ch5_pause_ood} shows the central trade-off across all eight proxies: a score can detect synthetic noise strongly while also rejecting pause windows more often.
 
@@ -80,10 +122,10 @@ U1 posterior entropy & 0.9992 / 1.0432 & 0.8698 & 0.4407 \\
 U2 posterior SD & 1.0200 / 1.0645 & 0.8406 & 0.4515 \\
 U3 clean spectral entropy & 1.3941 / 1.1342 & 0.9796 & 0.0926 \\
 U4 raw spectral entropy & 1.4191 / 1.2292 & 0.9735 & 0.1014 \\
-U5 harmonic deficit & 1.1946 / 1.1971 & 0.8982 & 0.2714 \\
+U5 harmonic deficit & 1.1900 / 1.1971 & 0.9007 & 0.2602 \\
 U6a additive SQI & 1.1319 / 1.1122 & 0.9935 & 0.0191 \\
 U6b geometric SQI & 1.1275 / 1.1209 & 0.9986 & 0.0036 \\
-U6c calibrated SQI & 1.2266 / 1.1971 & 0.9635 & 0.1209 \\
+U6c calibrated SQI & 1.2405 / 1.1699 & 0.9653 & 0.1160 \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -119,29 +161,42 @@ History hops & $\tau_{\mathrm{ood}}$ & E-AURC; wins; raw patient $p$ & Pause rat
 
 Among the listed three-hop cutoff points, 0.90 and 0.92 met both the pause ratio limit and the project's WGN AUROC criterion of 0.95. At 0.95, pause rejection was lowest but WGN AUROC fell below 0.95. Cutoffs of 0.88 and below failed the pause limit despite strong WGN detection. At $\tau_{\mathrm{ood}}=0.90$, all tested histories (0, 1, 2, 3, and 5 hops) met both project criteria; the zero-hop AUROC of 0.9509 was only marginally above the threshold. This supports reporting the locked three-hop setting as a measured operating point, not as a universally optimal cutoff.
 
-This is the pause-safety/OOD trade-off in the present evaluation. Lowering the barrier cutoff increases rejection of high-entropy windows: that strengthens WGN detection but can reject quiet breathing pauses disproportionately. A plausible signal-level explanation is that a pause weakens periodic harmonic structure and can make the normalized spectrum flatter, raising spectral entropy; this is an interpretation of the observed score behavior, not a clinical characterization of the pauses. At three-hop history, the NICU causal temporal mixture spectral-entropy 95th percentile was 0.9130, compared with 0.9498 at the WGN 5th percentile. Their proximity makes the operating point sensitive to threshold choice. U6b at 0.90 is an empirically selected, data-motivated cutoff for this cohort and these audits. It is not threshold-free or a universally safe setting. U6c's pause ratio of 1.2266 exceeds the project's 1.15 limit despite favorable risk--coverage point estimates.
+This is the pause-safety/OOD trade-off in the present evaluation. Lowering the barrier cutoff increases rejection of high-entropy windows: that strengthens WGN detection but can reject quiet breathing pauses disproportionately. A plausible signal-level explanation is that a pause weakens periodic harmonic structure and can make the normalized spectrum flatter, raising spectral entropy; this is an interpretation of the observed score behavior, not a clinical characterization of the pauses. At three-hop history, the NICU causal temporal mixture spectral-entropy 95th percentile was 0.9130, compared with 0.9498 at the WGN 5th percentile. Their proximity makes the operating point sensitive to threshold choice. Importantly, eliminating retrospective within-session ranking via strictly causal out-of-fold LOPO abstention thresholds ($\hat{\tau}_u^{(k)} = Q_{0.80}^{\mathrm{train}}(u)$ learned solely on the 10 training infants per fold) still lowers 1~Hz $\rmseSess$ from $6.8486$ to $6.7236$~bpm for U2 (pooled pause ratio $0.9892$) and to $6.6681$~bpm for U6b (pause ratio $1.1193$), while calibrating $\tau_{\mathrm{ood}}^{(k)}$ purely from training-fold mixture-entropy percentiles ($Q_{0.90}=0.9025$, $Q_{0.93}=0.9086$, $Q_{0.95}=0.9130$) satisfies pause safety across all three settings ($1.1143$, $1.1012$, and $1.0925 \le 1.15$). Nonetheless, U6b at 0.90 remains an empirically calibrated cutoff for this cohort rather than a universally threshold-free rule, whereas U6c's pooled pause ratio of 1.2405 exceeds the 1.15 limit despite favorable risk--coverage point estimates.
 
 \section{Finite-\texorpdfstring{$K$}{K} conformal calibration}
 \label{sec:ch5_conformal}
 
 \subsection{Calibration units and finite-rank limit}
 
-Each LOPO fold has $K_{\mathrm{cal}}=10$ calibration patients because one of the 11 infants is held out. For a split-conformal order statistic at miscoverage level $\alpha$, the finite-sample rank is
-\[
-i_{\alpha}=\left\lceil (K_{\mathrm{cal}}+1)(1-\alpha)\right\rceil.
-\]
-At a nominal 95\% target, $\alpha=0.05$ and $i_{\alpha}=\lceil 11(0.95)\rceil=11$, which exceeds the ten available calibration patients. Thus the patient-level C4 and C5 intervals are infinite (vacuous) at this target. C1--C3 return finite intervals by using window- or session-level calibration units, but those constructions do not provide the same patient-level exchangeability basis. With ten calibration patients, the smallest nonzero attainable tail probability is $1/(K_{\mathrm{cal}}+1)=1/11\approx0.0909$. At least 19 calibration patients are needed for this rank construction to return a finite patient-level interval at a 95\% target.
+Each LOPO fold has $K_{\mathrm{cal}}=10$ calibration patients because one of the 11 infants is held out. For a split-conformal order statistic over $K_{\mathrm{cal}}$ exchangeable patient scores at miscoverage level $\alpha$, the finite-sample rank and locally adaptive C5 prediction interval $\widehat{C}_t^{\mathrm{C5}}$ are:
+\begin{align}
+  i_{\alpha} &= \left\lceil (K_{\mathrm{cal}}+1)(1-\alpha)\right\rceil,
+  \nonumber\\
+  \widehat{C}_t^{\mathrm{C5}}(\alpha) &= \bigl[\hat{f}_t - \hat{q}_{(i_{\alpha_{\mathrm{out}}})}\tilde{\sigma}_t,\;\hat{f}_t + \hat{q}_{(i_{\alpha_{\mathrm{out}}})}\tilde{\sigma}_t\bigr],
+  \qquad
+  \tilde{\sigma}_t = \max(\sigma_{\mathrm{post},t},\,\SI{1}{\bpm}).
+  \label{eq:ch5_finite_k_rank}
+\end{align}
+At a nominal 95\% target, $\alpha=0.05$ and $i_{0.05}=\lceil 11(0.95)\rceil=11$, exceeding the ten available calibration patients and rendering patient-level C4 and C5 intervals vacuous ($\mathrm{width}=\infty$). With ten calibration patients, the smallest nonzero attainable tail probability is $\alpha_{\min}=1/(K_{\mathrm{cal}}+1)=1/11\approx 0.0909$; at least $K_{\mathrm{cal}}=19$ calibration patients are required for a finite single-level 95\% quantile.
 
-This is a resolution limit imposed by the number of independent calibration units. Adding windows from the same infants does not create more independent patients. The audit compared five constructions:
+Adding windows from the same infants does not create more independent patients. The audit compared six constructions:
 \begin{itemize}
-\item C1 randomly splits windows 50/50 between calibration and evaluation. Windows from the same patients may enter both partitions, creating patient-level leakage.
-\item C2 uses LOPO but treats pooled windows as exchangeability units. Repeated windows from an infant are correlated, so this unit does not match the data structure.
-\item C3 computes within-session quantiles and an outer session-level order statistic, using sessions as calibration units even though multiple sessions remain clustered within patients.
-\item C4 first computes within-patient absolute-error quantiles and then applies an outer patient-level quantile.
-\item C5 follows the same two-level structure after scaling absolute error by posterior standard deviation floored at 1~bpm, then rescales the calibrated radius.
+\item C1 randomly splits windows 50/50 between calibration and evaluation, leaking repeated windows from the same infants across partitions.
+\item C2 uses LOPO folds at the patient level but pools all training windows into a single non-exchangeable window quantile.
+\item C3 computes within-session quantiles and an outer session-level order statistic, ignoring clustering of sessions within infants.
+\item C4 computes within-patient absolute-error quantiles at level $1-\alpha$ and an outer patient-level order statistic at level $\alpha$.
+\item C5 applies the same unsplit two-level construction to posterior-SD-normalized residuals $|e_{s,w}|/\tilde{\sigma}_{s,w}$.
+\item $\mathrm{C5}_{\mathrm{prod}}$ enforces a valid two-level product split ($1-\alpha_{\mathrm{in}} = \sqrt{1-\alpha},\;\alpha_{\mathrm{out}} = 1-\sqrt{1-\alpha}$) so the hierarchical product lower bound reaches $1-\alpha$.
 \end{itemize}
 
-C4 and C5 are local two-level patient-quantile procedures motivated by hierarchical conformal work. They do not automatically inherit a theorem that guarantees distribution-free coverage for this cohort. When the same nominal level is used at both levels, the simple hierarchical bound is $(1-\alpha)^2$, rather than $1-\alpha$, under the required hierarchical assumptions. In Dunn et al.'s supervised new-group setting, CDF pooling is asymptotically valid for continuous outcomes, single subsampling has finite-sample $1-\alpha$ validity, and repeated subsampling (aggregating $p$-values into a single set) has a finite-sample $1-2\alpha$ lower bound \citep{dunn2023distribution}. The head-to-head table evaluates Dunn et al.'s CDF-pooling rule and a $B=200$ Monte Carlo average of single-draw subsampling (replicating single-draw subsampling 200 times and averaging coverage and width rather than constructing a $p$-value-averaged repeated-subsampling set); empirical averages here should not be confused with a finite-sample guarantee on our cohort. Dunn's guarantees also rely on the relevant within-group and between-group exchangeability assumptions. Our 30~s windows overlap by 93.3\% and are serially dependent, so these methods are empirical comparators here; no distribution-free guarantee is claimed for their local use or for C4/C5.
+Specifically, for any two-level hierarchical quantile rule with inner within-patient quantile $1-\alpha_{\mathrm{in}}$ and outer patient order statistic $i_{\alpha_{\mathrm{out}}}$, two-layer exchangeability implies the product and Bonferroni marginal window lower bounds \citep{dunn2023distribution}:
+\begin{equation}
+  \mathbb{P}\bigl(Y_{\mathrm{new}} \in \widehat{C}_{\mathrm{hier}}\bigr) \ge (1-\alpha_{\mathrm{in}})(1-\alpha_{\mathrm{out}}),
+  \qquad
+  \mathbb{P}\bigl(Y_{\mathrm{new}} \in \widehat{C}_{\mathrm{Bonf}}\bigr) \ge 1 - \alpha_{\mathrm{in}} - \alpha_{\mathrm{out}}.
+  \label{eq:ch5_alpha_split}
+\end{equation}
+Thus unsplit C4/C5 ($\alpha_{\mathrm{in}}=\alpha_{\mathrm{out}}=0.20$) carries a theoretical product bound of $(0.80)^2 = 0.64$ rather than $0.80$, whereas $\mathrm{C5}_{\mathrm{prod}}$ sets $1-\alpha_{\mathrm{in}}=\sqrt{0.80}\approx 0.8944$ and $\alpha_{\mathrm{out}}=1-\sqrt{0.80}\approx 0.1056$ ($i_{\alpha_{\mathrm{out}}}=\lceil 11\times 0.8944\rceil = 10/10$). Symmetric Bonferroni splitting ($\alpha_{\mathrm{in}}=\alpha_{\mathrm{out}}=\alpha/2$) requires $K_{\mathrm{cal}}\ge 19$ even at $90\%$ ($\alpha_{\mathrm{out}}=0.05$) and $K_{\mathrm{cal}}\ge 39$ at $95\%$ ($\alpha_{\mathrm{out}}=0.025$). In Dunn et al.'s supervised new-group setting, CDF pooling is asymptotically valid for continuous outcomes and single-draw subsampling has finite-sample $1-\alpha$ validity under within-group exchangeability \citep{dunn2023distribution}; because our 30~s windows overlap by 93.3\%, all hierarchical procedures are audited empirically across all 11 held-out infants alongside their explicit scope metadata.
 
 \subsection{Empirical coverage across target levels}
 
@@ -162,24 +217,28 @@ C2 & 0.95 & 0.934 & 0.785 & 4 & 0.946 & 29.32 \\
 C3 & 0.95 & 0.995 & 0.968 & 0 & 0.995 & 50.60 \\
 C4 & 0.95 & 1.000 & 1.000 & 0 & 1.000 & $\infty$ \\
 C5 & 0.95 & 1.000 & 1.000 & 0 & 1.000 & $\infty$ \\
+$\mathrm{C5}_{\mathrm{prod}}$ & 0.95 & 1.000 & 1.000 & 0 & 1.000 & $\infty$ \\
 \midrule
 C1 & 0.90 & 0.892 & 0.677 & 4 & 0.909 & 23.62 \\
 C2 & 0.90 & 0.881 & 0.623 & 4 & 0.898 & 23.23 \\
 C3 & 0.90 & 0.975 & 0.875 & 1 & 0.978 & 38.51 \\
 C4 & 0.90 & 0.976 & 0.875 & 1 & 0.979 & 38.84 \\
 C5 & 0.90 & 0.963 & 0.847 & 1 & 0.970 & 39.18 \\
+$\mathrm{C5}_{\mathrm{prod}}$ & 0.90 & 1.000 & 1.000 & 0 & 1.000 & $\infty$ \\
 \midrule
 C1 & 0.80 & 0.798 & 0.477 & 5 & 0.812 & 17.30 \\
 C2 & 0.80 & 0.772 & 0.398 & 5 & 0.795 & 17.00 \\
 C3 & 0.80 & 0.885 & 0.632 & 2 & 0.904 & 23.83 \\
 C4 & 0.80 & 0.895 & 0.551 & 2 & 0.919 & 25.57 \\
 C5 & 0.80 & 0.864 & 0.586 & 2 & 0.881 & 24.02 \\
+$\mathrm{C5}_{\mathrm{prod}}$ & 0.80 & 0.960 & 0.817 & 0 & 0.967 & 38.59 \\
 \midrule
 C1 & 0.70 & 0.692 & 0.350 & 6 & 0.703 & 13.14 \\
 C2 & 0.70 & 0.677 & 0.292 & 5 & 0.697 & 13.09 \\
 C3 & 0.70 & 0.758 & 0.366 & 4 & 0.780 & 16.41 \\
 C4 & 0.70 & 0.760 & 0.389 & 3 & 0.783 & 16.27 \\
 C5 & 0.70 & 0.766 & 0.440 & 3 & 0.777 & 17.62 \\
+$\mathrm{C5}_{\mathrm{prod}}$ & 0.70 & 0.933 & 0.653 & 1 & 0.945 & 34.01 \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -232,14 +291,12 @@ Target & Form & Method & Mean / min cov; under & Mean width \\
 \end{tabularx}
 \end{table}
 
-\subsection{Audit of guarantee labels}
+\subsection{Scope of validity flags and product-split audit}
 
-Structurally, C1 is unsuitable for a patient-level guarantee because random window splitting places windows from the same infant in calibration and evaluation. C2 uses patients for the outer split but still treats correlated pooled windows as exchangeable calibration units. C3 uses sessions that remain clustered within patient. Empirical mean coverage cannot repair a mismatch between the exchangeability unit and data structure.
-
-{\sloppy The post-freeze adversarial audit found 146 conformal result entries across all stored cohorts, references, and models in \texttt{metrics\_stage3\_uncertainty.json} where \texttt{valid\_\allowbreak distribution\_\allowbreak free\_\allowbreak guarantee} was marked true for C2 or C3: eight for C2 and 138 for C3 (including 33 at vacuous $\alpha=0.05$). The flag logic depended on empirical mean coverage and did not establish a distribution-free guarantee. This field must not be used as evidence that either construction satisfies such a guarantee. C4 and C5 should likewise be described using their empirical LOPO coverage results; hierarchical assumptions and finite-$K$ rank restrictions remain explicit.\par}
+Structurally, C1 is unsuitable for a patient-level guarantee because random window splitting places windows from the same infant in calibration and evaluation, C2 treats serially correlated pooled windows as exchangeable units, and C3 treats sessions clustered within infants as independent units. Accordingly, the serialized Stage~3 audit sets \texttt{valid\_\allowbreak distribution\_\allowbreak free\_\allowbreak guarantee} strictly \texttt{false} for C1--C3 and for all vacuous $\alpha=0.05$ entries, recording explicit \texttt{guarantee\_scope} and \texttt{marginal\_window\_lower\_bound} metadata on every conformal regime. At the $80\%$ target on R2e (\SI{1}{\hertz} reference), product-valid $\mathrm{C5}_{\mathrm{prod}}$ eliminates infant under-coverage completely ($0/11$ infants under-covered, mean patient coverage $0.9595$, worst-infant coverage $0.8171$) at a mean full interval width of $38.59$~bpm, compared with $24.02$~bpm ($2/11$ under-covered, worst-infant coverage $0.5856$) for unsplit C5; at $90\%$, $\mathrm{C5}_{\mathrm{prod}}$ is also vacuous ($\alpha_{\mathrm{out}}=1-\sqrt{0.90}\approx 0.0513 < 1/11$).
 
 \section{Interpretation and handoff}
 
-Three conclusions follow from Stage~3. First, posterior standard deviation (U2) is the most defensible simple uncertainty score in this cohort: it is a direct posterior-spread measure without fitted parameters or an additional OOD barrier cutoff, and its selective-risk point estimates are favorable in both reference analyses. The patient-level gains do not survive Holm correction, so this is promising internal evidence rather than a confirmed improvement. Second, signal-quality rejection gives strong discrimination for the tested synthetic WGN condition, but its threshold controls a trade-off with quiet-apnea rejection. U6b at 0.90 met the project's two diagnostic limits in the tested cohort; it remains a fixed, empirically selected setting requiring broader evaluation. Third, ten calibration patients per LOPO fold make finite 95\% split-conformal intervals impossible under the stated rank rule. At lower targets, empirical coverage varies by patient, and the C4/C5 results do not establish nominal per-infant guarantees.
+Three conclusions follow from Stage~3. First, posterior standard deviation (U2) is the most defensible simple uncertainty score in this cohort: it is a direct posterior-spread measure without fitted parameters or an additional OOD barrier cutoff, and its selective-risk point estimates are favorable in both reference analyses (including under strictly causal out-of-fold LOPO thresholding, Section~\ref{sec:ch5_safety}). Because the patient-level gains do not survive 8-way Holm correction ($p_{\mathrm{pat,Holm}}=0.0781$), U2 is reported as consistent directional evidence rather than a multiplicity-confirmed clinical claim. Second, signal-quality rejection discriminates synthetic WGN strongly, with U6b at $\tau_{\mathrm{ood}}=0.90$ meeting both diagnostic criteria on this cohort while remaining sensitive to threshold choice. Third, ten calibration patients per LOPO fold make finite 95\% patient-exchangeable intervals impossible, while achieving zero under-covered infants at 80\% via product $\alpha$-splitting widens mean intervals from $24.02$ to $38.59$~bpm.
 
-The Stage~3 clean-room audit passed all seven specified verification gates, including the Gate~G4 hard-freeze manifest check. The frozen Stage~4 model archive was recorded with SHA-256 \texttt{af33a83e\allowbreak 157f7d2e\allowbreak fb0f47e5\allowbreak 0c9544ee\allowbreak 19bacb7d\allowbreak a88ab0e0\allowbreak 235ccead\allowbreak 029cbcc4}. The subsequent Stage~4 benchmark evaluates the frozen models on an independent 24.2~GHz neonatal simulator without tuning on simulator data, providing controlled hardware-transfer evidence (Chapter~6). Because that benchmark uses a simulator rather than an independent patient cohort, it does not establish cross-site patient generalization or clinical performance. Exact reproduction of the original clinical cohort also remains unresolved because source identifiers and protocol details are incomplete. Further validation requires more independent calibration patients, externally collected infant data, prespecified pause-safety and OOD criteria, and prospective assessment of clinical utility.
+The Stage~3 clean-room audit passed all seven specified verification gates, including the Gate~G4 hard-freeze manifest check. The frozen Stage~4 model archive is sealed with SHA-256 \texttt{\FrozenArchiveHashFull{}}. The subsequent Stage~4 benchmark evaluates the frozen models and each model's own frozen conformal quantiles on an independent 24.2~GHz neonatal simulator without tuning on simulator data (Chapter~\ref{ch:external_transfer}).

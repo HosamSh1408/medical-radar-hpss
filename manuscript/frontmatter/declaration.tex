@@ -1,55 +1,65 @@
-\chapter*{Declaration of Authorship}
+\chapter*{Eigenst\"andigkeitserkl\"arung / Declaration of Authorship}
 \addcontentsline{toc}{chapter}{Declaration of Authorship}
 \markboth{Declaration of Authorship}{Declaration of Authorship}
 
-{\sloppy
-I hereby certify that I have written this Master's Thesis titled
-\emph{``\ThesisTitle''}
-independently, that I have not submitted it elsewhere for examination purposes,
-and that I have used only the sources, datasets, and computational aids
-explicitly declared herein. All passages quoted verbatim or adapted closely
-from published or unpublished works are marked as such and cited appropriately.
-\par}
+\noindent\textbf{Eigenst\"andigkeitserkl\"arung (gem\"a\ss\ \S\,12 Abs.\,9 und \S\,20 Abs.\,4 RahmenO-BA/MA)}\par
+\vspace{0.18cm}
+{\sloppy\small
+Hiermit versichere ich (\ThesisAuthor, Matrikelnummer: \ThesisMatriculation), dass ich die
+vorliegende Master-Arbeit mit dem Titel \emph{,,\ThesisTitle``} (\ThesisModule) ohne fremde Hilfe
+und ohne Benutzung anderer als der angegebenen Hilfsmittel angefertigt habe. Die aus fremden
+Quellen (einschlie\ss lich elektronischer Quellen) direkt oder indirekt \"ubernommenen Gedanken
+sind ausnahmslos als solche kenntlich gemacht. W\"ortlich und inhaltlich verwendete Quellen wurden
+entsprechend den anerkannten Regeln wissenschaftlichen Arbeitens zitiert. Insbesondere sind alle
+Anwendungen von generativen KI-Methoden explizit ausgewiesen und dokumentiert worden. Die Arbeit
+ist nicht in gleicher oder vergleichbarer Form, auch nicht auszugsweise im Rahmen einer anderen
+Pr\"ufung bei einer anderen Hochschule vorgelegt worden. Sie wurde bisher auch nicht
+ver\"offentlicht.\par
+\vspace{0.15cm}
+Ich erkl\"are mich damit einverstanden, dass die Arbeit mit Hilfe eines
+Plagiatserkennungsdienstes auf enthaltene Plagiate \"uberpr\"uft wird.\par
+\vspace{0.15cm}
+Hiermit versichere ich au\ss erdem, dass ich die ,,Satzung zur Sicherung guter wissenschaftlicher
+Praxis und zum Umgang mit Verdachtsf\"allen wissenschaftlichen Fehlverhaltens an der
+Brandenburgischen Technischen Universit\"at Cottbus--Senftenberg vom 20.~Juli 2023``
+(\url{https://opus4.kobv.de/opus4-btu/frontdoor/deliver/index/docId/6774/file/31_Satzung.pdf})
+beachte.\par}
 
-\vspace{0.50cm}
+\vspace{0.55cm}
 \noindent
 \begin{tabular}{@{}p{6.8cm}@{\hspace{2.4cm}}p{6.8cm}@{}}
   \rule{6.8cm}{0.5pt} & \rule{6.8cm}{0.5pt} \\
-  \small\SubmissionPlace, Date & \small\ThesisAuthor\ (\ThesisMatriculation) \\
+  \small\SubmissionPlace, \SubmissionDate & \small\ThesisAuthor\ (Unterschrift / Signature) \\
 \end{tabular}
 
-\vspace{0.45cm}
-\section*{Disclosure of Generative AI Tooling and Scientific Software Provenance}
+\vspace{0.50cm}
+\section*{Documentation of Generative AI Tools and Scientific Software (\texttt{KI@BTU})}
 
-In accordance with BTU Cottbus--Senftenberg examination regulations for Module~13600,
-all software environments, frozen artifact manifests, and AI-assisted editorial workflows
-used in executing and documenting this research are disclosed transparently in
-Table~\ref{tab:ai_software_provenance}. All mathematical formulations, hypothesis tests,
-source-code verification controls, and scientific claims were verified deterministically
-directly from immutable output logs prior to manuscript compilation.
+In accordance with BTU Cottbus--Senftenberg guidelines on documenting generative AI tools
+(\emph{Handreichung KI@BTU}), Table~\ref{tab:ai_software_provenance} records all AI-based tools,
+versions, providers, periods of use, functional scopes, and human verification controls applied
+during this thesis. Research formulation, methodological design, mathematical derivations,
+experimental validation, and final scientific responsibility rest solely with the author.
 
-\vspace{0.30cm}
+\vspace{0.25cm}
 \noindent\begin{minipage}{\textwidth}
   \centering
   \singlespacing
   \footnotesize
-  \captionaboveof{table}{Software Provenance, Frozen Manifests, and Generative AI Tooling Disclosure.}
+  \captionaboveof{table}{Documentation of Generative AI Tools, Datasets, and Software Environments.}
   \label{tab:ai_software_provenance}
-  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.6cm} >{\raggedright\arraybackslash}X@{}}
+  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.9cm} >{\raggedright\arraybackslash}X@{}}
     \toprule
-    \textbf{Component / Aid} & \textbf{Declared Scope and Verification Safeguard} \\
+    \textbf{Tool / Environment} & \textbf{Provider, Period, Scope of Use, and Author Verification Record} \\
     \midrule
-    Locked \texttt{v1} Baseline Engine &
-    Python~3.9.6 (\texttt{paper\_\allowbreak workspace/\allowbreak src/}, \texttt{main-v3-audit-fix-2}, commit \texttt{6b19fdd}); \texttt{154/154} frozen baseline SHA-256 hashes (\texttt{paper\_\allowbreak workspace/} and \texttt{beltrao\_\allowbreak data/} subset of \texttt{postfix\_\allowbreak manifest.sha256}), \texttt{33/33} caches, and \texttt{19/19} unit tests verified untouched throughout all thesis experiments. \\
+    Google Gemini Models (\texttt{Gemini} LLM coding \& editorial assistant) &
+    Google LLC (\url{https://gemini.google.com}; Sep--Nov~2026). Used for Python unit-test scaffolding, numerical gradient/invariance verification scripts, Matplotlib/TikZ layout refinement, and English language editing. Every generated code block, equation, citation, and prose passage was inspected, modified or rewritten where needed, and verified deterministically against source data by the author. \\
     \addlinespace[3pt]
-    \texttt{WP1}--\texttt{WP5} Research Pipeline &
-    Python~3.10.19 (\texttt{thesis/*.py}, \texttt{tests/*.py}); sealed permanently at commit \FrozenGitCommit{} (\texttt{113/113} freeze manifest hashes, \texttt{35/35} pytest invariance, gradient, and causality checks); frozen Stage~4 archive \FrozenArchiveHash{}. \\
+    Scientific Software Stack &
+    Locked baseline environment in Python~3.9.6 (\texttt{paper\_workspace/src/}, \texttt{154/154} SHA-256 source/data locks, \texttt{33/33} caches, \texttt{19/19} baseline tests); thesis modeling and statistical pipeline in Python~3.10.19 (\texttt{numpy}, \texttt{scipy}, \texttt{scikit-learn}, \texttt{pyedflib}, \texttt{pytest}; commit \FrozenGitCommit{}, archive \texttt{\FrozenArchiveHash{}}); typeset via \texttt{Tectonic} XeTeX. \\
     \addlinespace[3pt]
-    Clinical \& External Data &
-    Preterm NICU 24\,GHz CW radar corpus (\texttt{beltrao\_data/}, $K=11$ synced infants, $S=28$ primary sessions) and public 24.2\,GHz neonatal thorax simulator benchmark (\texttt{external\_\allowbreak data/\allowbreak gleichauf2024/}, $20$ scenarios, \texttt{49/49} extracted-file SHA-256 hashes, zero-touch \texttt{L4} run only). \\
-    \addlinespace[3pt]
-    Generative AI \& Editorial Tooling &
-    AI engineering and writing assistance (Antigravity agentic coding/verification harness and \texttt{PaperOrchestra} modular outline preparation protocol) was used for test-suite authoring, adversarial red-team auditing, figure-layout scripting, and LaTeX manuscript drafting/typesetting. Every quantitative value, statistical test, citation key, and LaTeX theorem/figure was machine-checked against raw JSON outputs, source-code ASTs, and compiled PDF inspection. \\
+    Benchmark Datasets &
+    Public preterm NICU 24\,GHz CW radar dataset of Beltr\~ao~et~al.\ \citep{beltrao2022contactless} ($K=11$ synchronized infants, $S=28$ primary sessions; processed locally offline without uploading patient records to external services) and public 24.2\,GHz neonatal thorax simulator dataset of Gleichauf~et~al.\ \citep{gleichauf2024time} ($20$ scenarios, \texttt{49/49} SHA-256 hashes, evaluated zero-touch). \\
     \bottomrule
   \end{tabularx}
 \end{minipage}

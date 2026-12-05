@@ -5,7 +5,7 @@ Executed with zero statistical/LOPO imports from `thesis.exp1_stage1_parsimony`,
 **Overall Verdict:** `7/7 GATES PASSED`
 
 ## Gate 1 — Frozen Baseline Lock & Stage 1.1 Parity: **PASS**
-- Checked `154/154` frozen hashes (`bad: 0`), `33/33` locked caches (`bad: 0`), `external_data/` untouched `True` (`52` files), git checked `False`.
+- Checked `154/154` frozen hashes (`bad: 0`), `33/33` locked caches (`bad: 0`), `external_data/` untouched `True` (`52` files), git checked `True`.
 - Exact Stage 1.1 parity (`R0, R1a, R1f, R1g` across 3 cohorts x 2 refs x 5 metrics): `max diff = 0.00e+00`.
 
 ## Gate 2 — Clean-Room 4-Way Metric Recomputation & CSV Parity: **PASS**
