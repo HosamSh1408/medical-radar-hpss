@@ -7,7 +7,7 @@
 
 [![Freeze Manifest](https://img.shields.io/badge/SHA256%20freeze-113%2F113%20OK-brightgreen)](#start-here-10-minute-supervisor-review)
 [![Stage 5 Manifest](https://img.shields.io/badge/Stage%205v2%20SHA256-18%2F18%20OK-brightgreen)](#start-here-10-minute-supervisor-review)
-[![Thesis Suite](https://img.shields.io/badge/pytest-43%2F43%20passing-brightgreen)](#start-here-10-minute-supervisor-review)
+[![Thesis Suite](https://img.shields.io/badge/pytest-60%2F60%20passing-brightgreen)](#start-here-10-minute-supervisor-review)
 [![Locked Baseline](https://img.shields.io/badge/v1%20baseline-19%2F19%20passing-blue)](#start-here-10-minute-supervisor-review)
 [![Monograph](https://img.shields.io/badge/monograph-119%20pages%20A4%20twoside-informational)](#manuscript-compilation)
 
@@ -24,7 +24,7 @@ Rather than reading `~25k` lines of orchestration and clean-room audit boilerpla
    pip install -r requirements-thesis.txt
    python3 verify_submission.py
    ```
-   Verifies `113/113` Stages 0–4 freeze-manifest hashes, `18/18` Stage 5v2 RBM manifest hashes (`audit/stage5_rbm_manifest.sha256`), checks the frozen Stage 4 (`ad33e2cc...`) and Stage 5v2 (`7653ee54...`) model archives, runs the `39` portable pytest tests on a fresh clone (auto-deselecting the `4` tests that require the unbundled `>4 GB` Zenodo/Figshare raw corpora; all `43/43` run automatically when the full raw corpora are present or via `--force-all-pytest`), and prints the Stage 2–5 tables straight from immutable JSON logs.
+   Verifies `113/113` Stages 0–4 freeze-manifest hashes, `18/18` Stage 5v2 RBM manifest hashes (`audit/stage5_rbm_manifest.sha256`), checks the frozen Stage 4 (`ad33e2cc...`) and Stage 5v2 (`7653ee54...`) model archives, runs the `56` portable pytest tests on a fresh clone (auto-deselecting the `4` tests that require the unbundled `>4 GB` Zenodo/Figshare raw corpora; all `60/60` run automatically when the full raw corpora are present or via `--force-all-pytest`), and prints the Stage 2–5 tables straight from immutable JSON logs. The post-submission Stage 6 (`24`) and Stage 7 (`24`) manifests are sealed separately under `audit/` and enforced by the test suite and their God-Mode audits.
 2. **Open the zero-install interactive NICU Session `7.3` live demo (`0` setup):**
    - Double-click **[`examples/session_7_3_live_demo.html`](examples/session_7_3_live_demo.html)** offline in any browser to replay live causal `FilterSafe-8` (`R2e`) vs. `R0`/`R3a`/`R3b`/`R3c`, toggle `80% C5` conformal tubes & `U2`/`U6b` abstention, and run the `20 bpm` bradypnea & WGN dropout stress test (rebuildable via `python3 examples/build_interactive_demo.py`).
 3. **Run or browse the clean executable code tour (`~5 s`):**
@@ -100,7 +100,7 @@ flowchart LR
 medical_radar/
 ├── README.md                          # Executive overview & reproduction quickstart
 ├── REVIEWER_GUIDE.md                  # Chapter/Equation -> Exact File::Symbol(Lines) examiner map
-├── verify_submission.py               # 1-command SHA-256 (113 + 18) + pytest (43/43) + metrics verifier
+├── verify_submission.py               # 1-command SHA-256 (113 + 18) + pytest (60/60) + metrics verifier
 ├── requirements-thesis.txt            # Python 3.10+ dependencies for thesis/ and tests/
 ├── examples/filtersafe_tour.py        # Self-contained ~220-LOC runnable walkthrough
 ├── notebooks/supervisor_code_tour.ipynb # Pre-executed GitHub-renderable tour with inline plots
@@ -108,10 +108,10 @@ medical_radar/
 ├── thesis/                            # Frozen Stages 0-4 + Stage 5v2 RBM & annotation modules
 │   ├── outputs/stage3_uncertainty/frozen_stage4_models.npz  # Tracked frozen Gate G4 weights (262 KB)
 │   └── outputs/stage5_rbm/frozen_stage5_rbm_models.npz      # Tracked frozen Stage 5v2 weights (34 KB)
-├── tests/                             # 43/43 automated causality, invariance, BPTT, RBM & contract tests
+├── tests/                             # 60/60 automated causality, invariance, BPTT, RBM & contract tests
 ├── paper_workspace/                   # Locked Python 3.9.6 v1 baseline engine & 33 SHA-256 caches
 ├── paper_orchestra_bundle/            # Raw audited JSON metrics (metrics_stage1..5*.json), BibTeX & figures
-├── audit/                             # SHA-256 manifests (113 + 18) & clean-room verification logs
+├── audit/                             # SHA-256 manifests (113 + 18 + 24 + 24) & clean-room verification logs
 ├── beltrao_data/                      # Tracked test fixtures (Sessions 7.3 & 2.3), annotations.pdf & MATLAB helpers
 ├── external_data/gleichauf2024/       # Figshare 24.2 GHz phantom manifests (49/49 extracted SHA-256s)
 ├── docs/defense_mastery_guide.md      # Oral defense (Kolloquium) & whiteboard derivation guide
@@ -133,4 +133,4 @@ medical_radar/
 - **Re-running Full 28-Session / 20-Scenario `thesis/exp*.py` Sweeps (Optional):**
   - Clinical NICU corpus (`33` sessions, `beltrao_data/`): referenced in Beltrao et al. (*Scientific Reports* 12, 5150, 2022, DOI [`10.1038/s41598-022-08836-3`](https://doi.org/10.1038/s41598-022-08836-3)), verified locally against `audit/postfix_manifest.sha256` (`154/154` baseline subset) and `paper_workspace/metadata/cohort_ledger.csv`.
   - External 24.2 GHz neonatal thorax simulator (`3.58 GiB` extracted subset, `49` files, 20 scenarios): Gleichauf et al. (*Scientific Data* 11, 110, 2024, DOI [`10.1038/s41597-024-02946-5`](https://doi.org/10.1038/s41597-024-02946-5); Figshare collection [`10.6084/m9.figshare.c.6809370.v1`](https://doi.org/10.6084/m9.figshare.c.6809370.v1)), verified locally against [`external_data/gleichauf2024/extracted_manifest.json`](external_data/gleichauf2024/extracted_manifest.json).
-  - Precomputed master metric JSONs are tracked in git under [`paper_orchestra_bundle/raw_materials/`](paper_orchestra_bundle/raw_materials/), and `beltrao_data/` test fixtures (Sessions `7.3` & `2.3`) + [`frozen_stage4_models.npz`](thesis/outputs/stage3_uncertainty/frozen_stage4_models.npz) + [`frozen_stage5_rbm_models.npz`](thesis/outputs/stage5_rbm/frozen_stage5_rbm_models.npz) are bundled so `verify_submission.py` (`113/113` + `18/18` manifests, `39/43` portable pytest tests; `43/43` with full raw corpora) and `examples/filtersafe_tour.py` pass cleanly out-of-the-box on any fresh clone.
+  - Precomputed master metric JSONs are tracked in git under [`paper_orchestra_bundle/raw_materials/`](paper_orchestra_bundle/raw_materials/), and `beltrao_data/` test fixtures (Sessions `7.3` & `2.3`) + [`frozen_stage4_models.npz`](thesis/outputs/stage3_uncertainty/frozen_stage4_models.npz) + [`frozen_stage5_rbm_models.npz`](thesis/outputs/stage5_rbm/frozen_stage5_rbm_models.npz) are bundled so `verify_submission.py` (`113/113` + `18/18` manifests, `56/60` portable pytest tests; `60/60` with full raw corpora) and `examples/filtersafe_tour.py` pass cleanly out-of-the-box on any fresh clone.

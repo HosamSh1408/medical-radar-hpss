@@ -2,7 +2,7 @@
 """One-command integrity, test-suite, and headline-metric verifier for examiners.
 
 Usage:
-  python3 verify_submission.py                  # Full fresh-clone verification + pytest (43/43)
+  python3 verify_submission.py                  # Full fresh-clone verification + pytest (60/60)
   python3 verify_submission.py --run-v1-baseline  # Also run Python 3.9.6 locked v1 checks (19/19)
   python3 verify_submission.py --skip-pytest    # Manifest + metrics summary only (< 1 s)
 """
@@ -130,7 +130,7 @@ def run_pytest_suite(has_beltrao: bool, has_gleichauf: bool, force_all: bool = F
         if excluded:
             print(
                 f"  [INFO] Unbundled raw corpus absent ({', '.join(missing_corpora)}); "
-                "deselecting raw-corpus provenance tests (pass --force-all-pytest to run all 43)."
+                "deselecting raw-corpus provenance tests (pass --force-all-pytest to run all 60)."
             )
             cmd.extend(["-k", " and ".join(f"not {name}" for name in excluded)])
     proc = subprocess.run(
@@ -324,7 +324,7 @@ def main() -> None:
     parser.add_argument(
         "--force-all-pytest",
         action="store_true",
-        help="Run all 43 pytest tests even if unbundled raw datasets are absent.",
+        help="Run all 60 pytest tests even if unbundled raw datasets are absent.",
     )
     parser.add_argument(
         "--run-v1-baseline",
@@ -377,7 +377,7 @@ def main() -> None:
 
     if not args.skip_pytest:
         if (has_b and has_g) or args.force_all_pytest:
-            print("\nRunning Stages 0-5 pytest suite (expected 43/43)...")
+            print("\nRunning Stages 0-7 pytest suite (expected 60/60)...")
         else:
             print(
                 "\nRunning portable Stages 0-5 pytest suite "
