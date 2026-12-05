@@ -129,4 +129,248 @@ This guide prepares you to derive every core equation of the thesis from memory 
    *Answer:* "Because once an infant moves continuously for $\gtrsim 12\text{ s}$, broadband Doppler splatter covers nearly half of every $30\text{ s}$ window, so *no* fixed or multi-scale single-window time–frequency filter can recover an occluded breathing harmonic—whereas temporal coasting (`g_t`) bridges the burst directly through the HMM prior. Consequently, L-BFGS-B pins $\gamma_1, \gamma_3, \kappa_{\mathrm{frm}}$ at zero inside `M6` (`K=11`)."
 
 6. **"How were AI tools used in this thesis, and how do you guarantee scientific integrity?"**  
-   *Answer:* "As documented in our `KI@BTU`-compliant Declaration of Authorship, AI coding and editorial assistants were used for Python modularization, clean-room audit scaffolding, interactive visualization, and LaTeX polishing. Every mathematical model, physical mechanism, and statistical claim was verified deterministically via zero-shared-code clean-room audit scripts (`thesis/audit_*.py`), central finite-difference gradient checks ($\le 3.81 \times 10^{-8}$ across Stage 5v2, $\le 4.77 \times 10^{-9}$ in Stage 2), symmetry/causality fuzzing (`43/43` `pytest` + `19/19` baseline checks), and SHA-256 artifact manifests (`113 + 18`)."
+   *Answer:* "As documented in our `KI@BTU`-compliant Declaration of Authorship, AI coding and editorial assistants were used for Python modularization, clean-room audit scaffolding, interactive visualization, and LaTeX polishing. Every mathematical model, physical mechanism, and statistical claim was verified deterministically via zero-shared-code clean-room audit scripts (`thesis/audit_*.py`), central finite-difference gradient checks ($\le 3.81 \times 10^{-8}$ across Stage 5v2, $\le 4.77 \times 10^{-9}$ in Stage 2), symmetry/causality fuzzing (`43/43` `pytest` + `19/19` baseline checks), and SHA-256 artifact manifests (`113 + 18`).
+
+---
+
+# Part II — Post-Submission Extensions (Stages 6–7, `EXP-6`/`EXP-7`)
+
+> ### Status & integrity note — read this before using anything in Part II
+>
+> Stages 6 and 7 were developed **after** the submitted manuscript. The submitted
+> 119-page monograph (`v2.0-thesis-submission`) covers Stages 0–4 and Stage 5v2
+> (`EXP-5`, Chapter 7) only. It contains **no** Stage 6 or Stage 7 material — I
+> verified this directly against the submitted PDF.
+>
+> **If the committee asks whether this is in your thesis, the answer is no.**
+> Say so plainly, then present it as what it is: post-submission work executing
+> the agenda in §"Next research steps" of the submitted discussion chapter.
+> Never let a post-submission number be heard as a thesis claim.
+>
+> Both stages are audit-clean and reproducible from the repository
+> (`thesis/exp6_stage6_ai_rbm.py`, `thesis/exp7_stage7_hybrid_aci.py`), with
+> God-Mode clean-room audits passing `7/7` gates each and SHA-256 manifests
+> `audit/stage6_ai_rbm_manifest.sha256` (`24` entries) and
+> `audit/stage7_hybrid_aci_manifest.sha256` (`24` entries). Note the repository
+> test suite is now `60/60` (`43` at submission) and there are three stage
+> manifests, not two — Part I's `43/43` and `113 + 18` figures describe the
+> *submitted* state.
+
+---
+
+## 8. Stage 6 (`EXP-6`): Does AI Beat Physics for Random Body Movement?
+
+The most likely challenge to a parsimony thesis is *"why not just train a
+network?"* Stage 6 answers it directly, and the answer is **no**.
+
+### Key Facts to Command
+
+**Neural spectral masking loses to the physics front end at every parameter scale:**
+
+| Model | Params | `All 1Hz` | `Trig -10s` | `Heavy-RBM` | `Sat175` | Clean Phantom | `D16s,-10dB` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `M3` HPSS+NLS (`R0`) | 0 | 7.8173 | 8.7268 | 8.2691 | 7.8271 | 0.0289 | 1.3607 |
+| `M3b` `FilterSafe-8` | 8 | 6.8486 | 8.0634 | 7.3910 | 6.6888 | 0.0200 | 0.8170 |
+| **`M6` Diff-MS-HPSS + Coasting** | **14** | **6.3576** | **7.9916** | **6.8998** | **5.9480** | 0.1891 | 1.0231 |
+| `M9` Unified Frame-Doppler + DZ | 14 | 6.7348 | 8.0442 | 7.0054 | 6.5838 | 0.0275 | 0.3353 |
+| `M10a` Neural SpecMask 2D-CNN | 1,097 | 8.0449 | 9.5886 | 8.1978 | 8.5029 | 0.0382 | 2.4250 |
+| `M10a` + `FS8` readout | 1,105 | 6.9513 | 8.8824 | 7.2165 | 7.2845 | 0.0694 | 1.9985 |
+| `M10b` PhysAug NeuralMask | 1,097 | 10.6340 | 10.8408 | 10.8738 | 9.5983 | 0.0270 | **0.0679** |
+| `M10b` + `FS8` readout | 1,105 | 9.0005 | 9.2297 | 9.4888 | 8.3372 | 0.0202 | 0.0942 |
+| `M12a` Switching HMM (unsup) | 30 | 6.6760 | 8.1683 | 7.1612 | 6.0884 | 0.0267 | 0.7089 |
+| `M12b` Switching HMM (semi-sup) | 30 | 6.6564 | 8.2093 | 7.1646 | 6.3834 | 0.0285 | 0.6403 |
+
+- **`M10a` (1,097 params) is *worse than the zero-parameter baseline*** on
+  clinical `1 Hz` (`8.0449` vs `R0` `7.8173`, $p_{\mathrm{Holm}}=0.7646$).
+  `137x` more parameters than `FilterSafe-8` buys nothing.
+- **The phantom/clinical inversion (`M10b`) is the single most useful Stage 6
+  result.** Physics-augmented neural masking achieves by far the best sustained
+  burst score in the ladder (`0.0679 bpm` at `D16s,-10dB` — roughly `5x` better
+  than the best physics model `M9` at `0.3353`) and a clean-phantom score
+  competitive with the physics models (`0.0270` vs `M9`'s `0.0275`), while
+  producing the **worst clinical tracking in the entire ladder** (`10.6340 bpm`,
+  significantly worse than `R0`, $p_{\mathrm{Holm}}=0.0244$). **It optimises the
+  wrong objective.** This is direct evidence for the submitted thesis's
+  "gap between phantom transfer and clinical readiness" argument: phantom
+  performance does not predict clinical performance.
+- **The best physics model still wins outright.** `M6` (14 params) at
+  `6.3576 bpm` beats every AI-augmented variant, including `M12b` (30 params,
+  `6.6564`).
+
+### The Decoupling Principle (Whiteboard, 90 Seconds)
+
+The deeper lesson is not "AI is bad" but **what AI is allowed to decide**:
+
+| Detector | `RBM vs Quiet` AUROC | `RBM vs Pause>5s` AUROC | `RR@80%` Pool | `RR@80%` Sess | Pause-safe (`<=1.15x`) |
+|---|---:|---:|---:|---:|:---:|
+| `r_P x r_hf` (0 fitted params) | 0.7553 | 0.8383 | — | — | — |
+| `a_rel_log_signed` (0 fitted) | 0.7623 | 0.7922 | — | — | — |
+| `M11a` LogReg L2 LOPO | 0.8120 | 0.8908 | 1.5008 | 1.3092 | **NO** |
+| `M11b` HistGBT LOPO | 0.8094 | 0.8821 | 1.4291 | 1.2712 | **NO** |
+| `M11c` Causal Seq-TCN | 0.8253 | 0.8907 | 1.5008 | 1.2759 | **NO** |
+| `M11c` ApneaSafe TCN | 0.7757 | 0.8294 | 1.1675 | 1.2431 | **NO** |
+| `Decoupled U6b + ApneaSafe TCN` | 0.6371 | 0.6698 | **1.0623** | **1.0731** | **YES** |
+
+1. Every supervised detector that improves AUROC does so **by sacrificing pause
+   safety**. `M11a`–`M11c` reach `0.81–0.83` / `0.88–0.89` AUROC but reject
+   `1.43–1.50x` as many quiet-pause windows as regular ones — the exact failure
+   mode Part I §4 warns about, now caused by a *learned* detector instead of a
+   spectral entropy.
+2. Penalising pauses inside the loss (`M11c ApneaSafe`) helps but does not
+   suffice: `1.1675x` pooled still breaches the `1.15x` cap.
+3. **The only configuration that is both accurate and safe decouples the
+   decisions.** Let the network score *motion*, but route *abstention* through
+   the zero-fitted-weight physics barrier `U6b`. `Decoupled U6b + ApneaSafe TCN`
+   is pause-safe (`1.0623x` / `1.0731x`) at the cost of AUROC
+   (`0.6371` / `0.6698`).
+4. **State the trade-off honestly rather than hiding it.** The zero-parameter
+   physics score `r_P x r_hf` (`0.7553` / `0.8383`, no training, no threshold)
+   sits only `~0.06` AUROC behind the best *unsafe* supervised detector, and
+   needs no decoupling to stay safe. Parsimony is not paying a large accuracy
+   price here.
+
+---
+
+## 9. Stage 7 (`EXP-7`): Hybrid Switching, Pre-Registered Risk Control & Mondrian/ACI
+
+### Key Facts to Command
+
+**A 3-class causal TCN (`M11d`, 2,611 params) separates the strata it was designed for:**
+
+| Clinical Stratum | `N` | mean `P(Clean)` | mean `P(Active-RBM)` | mean `P(Quiet-Pause)` |
+|---|---:|---:|---:|---:|
+| `Clean_MinMove_Valid` | 3,551 | 0.5178 | 0.1760 | 0.3062 |
+| `Quiet_Pause_gt5s_Valid` | 1,136 | 0.3447 | 0.1397 | **0.5156** |
+| `Heavy_RBM_Valid` | 2,205 | 0.3788 | 0.2446 | 0.3766 |
+| `Saturated_RBM` | 13,693 | 0.3329 | **0.4420** | 0.2251 |
+| `Annotated_Infant_Move` | 5,752 | 0.2495 | **0.5789** | 0.1717 |
+| `Direct_Bedside_Intervention` | 495 | 0.3903 | 0.3768 | 0.2329 |
+
+- **The honest negative result — do not oversell the hybrid.** `M12c`
+  (`HybridTCN + Switching HMM`, 32 params) does **not** beat `M12b` (30 params,
+  no TCN) on rate tracking: `All 1Hz` $\Delta_{\mathrm{sess}} = -0.0041\text{ bpm}$,
+  $p_{\mathrm{pat}} = 0.8311$, $p_{\mathrm{Holm}} = 1.0000$; `Infant_Movement`
+  $\Delta_{\mathrm{sess}} = -0.3842\text{ bpm}$, `6/11` wins, $p_{\mathrm{pat}} = 0.1475$.
+  **Report this as null.** A 32-parameter hybrid matching a 30-parameter
+  switching HMM is a parsimony result, not a failure.
+- **`M12c`'s clean-phantom physics gate is exact.** Max dead-zone gate $g_t$
+  across all 14 clean scenarios $= 0.0$ (exactly zero neural perturbation on
+  clean stationary phantoms), min `P(Clean)` $= 0.9871$, clean RMSE `0.0276 bpm`.
+- **`M12c`'s real weakness is pause separation.** Its gated posteriors give
+  `Quiet_Pause` a mean `P(Quiet-Pause)` of only `0.3279`, against `0.2808` for
+  `Clean_MinMove` — a `0.047` margin. Compare `M11d`'s `0.5156` vs `0.3062`.
+  **The hybrid blurs pauses into clean windows.** If asked, volunteer this.
+
+**Pre-registered risk control is the one clean Stage 7 win:**
+
+| `M11d` variant | `RBM vs Quiet` | `RBM vs Pause>5s` | `RR@80%` Pool | `RR@80%` Sess | Safe |
+|---|---:|---:|---:|---:|:---:|
+| `pRBM` (unconstrained) | 0.8012 | 0.8959 | 1.1585 | 1.1475 | NO |
+| `LogOdds` | 0.7959 | 0.8759 | 1.2545 | 1.2016 | NO |
+| `PauseRC_Raw` (fold-varying) | 0.7073 | 0.8266 | 0.6147 | 1.1122 | YES |
+| `PauseRC_CDF` (fold-varying) | 0.7026 | 0.7629 | 1.3016 | 1.1122 | NO |
+| **`PreRegRC` (`beta=1.0`, `gamma=1.5` fixed)** | **0.7888** | **0.8871** | **1.0709** | **1.0517** | **YES** |
+| `Decoupled U6b + PreRegRC` | 0.7211 | 0.7588 | 1.1319 | 1.0904 | YES |
+
+- **Why pre-registration matters here.** Calibrating `(beta_k, gamma_k)` *per
+  fold* (nested inner-OOF) produces **fold-specific score scales**, so a pooled
+  `RR@80%` computed across folds is not comparable — note `PauseRC_Raw`'s
+  apparently excellent `0.6147` pooled figure. Fixing `beta=1.0`,
+  `gamma=1.5` uniformly across all folds removes that scale misalignment and
+  makes the pooled safety number honest. The audit reports fold-varying,
+  ECDF-aligned and pre-registered variants side by side precisely to expose this.
+- `PreRegRC` is pause-safe (`1.0709x` / `1.0517x`) and beats **every**
+  fold-varying calibrated variant on AUROC (`0.7888` / `0.8871` vs
+  `0.69–0.71` / `0.76–0.83`). Only the unconstrained `pRBM` scores higher
+  (`0.8012` / `0.8959`) — and it breaches the cap.
+
+### Whiteboard Derivation: Why Regime-Split (Mondrian) ACI Closes the Coverage Gap (2 Minutes)
+
+This is the direct execution of Part I Q&A #2. The thesis said online ACI is
+impossible without labels *but possible in a supervised shadow study*. Stage 7
+built exactly that shadow study.
+
+1. **Unstratified ACI adapts one miscoverage level for all regimes.** With the
+   Gibbs–Candès update $\alpha_{t+1} = \alpha_t + \gamma(\alpha - \mathrm{err}_t)$
+   ($\gamma = 0.02$), a single $\alpha_t$ must serve both clean and RBM windows.
+   Because RBM windows carry larger residuals, the single level settles at a
+   compromise that **over-covers clean and under-covers RBM**:
+
+   | `M3b` strategy | Delay | Clean Cov | RBM Cov | `|Clean-RBM|` gap | Clipped width |
+   |---|---|---:|---:|---:|---:|
+   | `unstratified_aci` | `2 s` | 83.9% | 74.8% | **9.05 pp** | 16.23 bpm |
+   | `mondrian_aci` | `2 s` | 81.6% | 82.1% | **0.48 pp** | 16.58 bpm |
+   | `unstratified_aci` | `10 s` | 83.2% | 73.2% | **10.01 pp** | 17.14 bpm |
+   | `mondrian_aci` | `10 s` | 81.1% | 81.0% | **0.08 pp** | 17.13 bpm |
+   | `unstratified_aci` | `30 s` | 83.0% | 72.1% | **10.88 pp** | 17.47 bpm |
+   | `mondrian_aci` | `30 s` | 80.4% | 80.7% | **0.29 pp** | 17.38 bpm |
+
+2. **Mondrian ACI runs one $\alpha_t^{(g)}$ per regime group
+   $g \in \{\text{clean}, \text{RBM}\}$.** Each group adapts to its own residual
+   distribution, so the regime gap collapses from `9–11 pp` to **`< 1 pp`** at
+   essentially unchanged width (`16.58` vs `16.23 bpm`). Equalising
+   *conditional* coverage is the point; marginal coverage was never the problem.
+3. **The width payoff against the static Chapter 5 intervals.** Static `80%
+   C5_unsplit` needed `24.02 bpm` mean width, and the valid product
+   $\alpha$-split `C5_prod` needed `38.59 bpm` for `0/11` under-covered infants.
+   Shadow-mode Mondrian ACI holds `~81%` overall coverage at **`~16.6–17.4 bpm`**
+   clipped width — **under half** the valid static product-split width.
+4. **State the three caveats without being asked:**
+   - **Label dependency.** ACI needs $y_t$ after every window, so it is
+     **shadow-mode only**. `L5` (autonomous alarming / wired-monitor replacement)
+     remains **BLOCKED**. The Stage 7 report carries this as an explicit
+     epistemic scope notice.
+   - **Patient-level under-coverage persists.** Overall `81.7%` but worst-infant
+     (pat-min) `69.0%`. Marginal coverage is not per-infant coverage — the same
+     lesson as Chapter 5.
+   - **Label delay costs little.** `2 s -> 30 s` moves the Mondrian gap only
+     `0.48 -> 0.29 pp` and width `16.58 -> 17.38 bpm`.
+
+### The 4-Family Stabilized Mondrian Conformal Audit (Benchmark 7D-1)
+
+Stage 7 also answers the submitted thesis's own warning that conformal
+procedures must be audited for *"actual exchangeability unit, finite-sample rank,
+coverage by patient and subgroup, interval width, and behavior under
+distribution shift rather than relying on a stored validity flag alone."*
+
+Four nonconformity families were audited on the primary physics gate
+(`80% C5_prod`, `M3b`):
+
+| Score family | Overall cov (pat-mean) | Clean cov (pool / clip W) | RBM cov (pool / clip W) | Unstrat `C5_unsplit` macro W |
+|---|---:|---:|---:|---:|
+| `raw_sd` | 98.1% (97.7%) | 99.0% (40.66 / 38.68) | 95.5% (48.94 / 44.14) | 24.02 |
+| `constant_scale_c4` | 97.9% (97.2%) | 98.6% (37.48 / 37.15) | 96.0% (39.42 / 39.03) | 25.57 |
+| `additive_adaptive` | 98.0% (97.1%) | 98.7% (37.61 / 37.29) | 96.0% (39.52 / 39.11) | 24.22 |
+| `winsorized_sd` | 98.1% (97.7%) | 99.0% (40.16 / 38.67) | 95.5% (47.47 / 44.13) | 23.54 |
+
+- **Be honest about the over-coverage.** Nominal `80%` is achieving `~98%` at
+  `37–49 bpm` regime widths. That is *conservative to the point of
+  uselessness* — a direct consequence of product $\alpha$-splitting at
+  $K_{\mathrm{cal}}=10$ plus Mondrian stratification. It **confirms rather than
+  solves** the Chapter 5 finite-$K$ ceiling. Shadow-mode ACI above is what
+  actually makes the intervals usable.
+- Audit gates: additive-adaptive $\beta$ strictly positive on all folds, all
+  folds non-vacuous, ECDF monotone and `Q80`-aligned, disjoint calibration sets,
+  `0` physics-gate mismatches.
+
+---
+
+## 10. Rapid-Fire Q&A — Post-Submission Work
+
+1. **"Is any of this in your submitted thesis?"**  
+   *Answer:* "No. The submitted 119-page monograph covers Stages 0–4 and Stage 5v2. Stages 6 and 7 were completed after submission and are not part of the examined work. They execute the agenda in the 'Next research steps' section of my discussion chapter — specifically the shadow-mode conformal study, and the call to audit conformal procedures by actual exchangeability unit and subgroup coverage rather than a stored validity flag."
+
+2. **"You argue for parsimony. What happens if you just train a network on the spectrogram?"**  
+   *Answer:* "I tested it post-submission. A 1,097-parameter 2D-CNN spectral mask is worse than the zero-parameter baseline on clinical 1 Hz — 8.045 versus 7.817 bpm, Holm-adjusted p = 0.7646. The physics-augmented variant is the most instructive: it wins the sustained-burst phantom metric by roughly five-fold, 0.068 versus 0.335 bpm at 16 s and −10 dB, and is simultaneously the worst clinical tracker in the whole ladder at 10.63 bpm. Phantom performance did not predict clinical performance, which is the core claim of my clinical-readiness-gap chapter."
+
+3. **"So is there anywhere a network actually helps?"**  
+   *Answer:* "Only for detection, and only when its output is decoupled from the safety decision. Supervised detectors reach 0.81–0.83 AUROC for motion versus quiet, but every one of them breaks the 1.15× pause-safety cap, rejecting 1.43–1.50× as many quiet pauses as regular windows. Routing abstention through the zero-fitted-weight physics barrier U6b restores safety at 1.06× pooled — but costs AUROC down to 0.64. Meanwhile the zero-parameter physics score r_P·r_hf already gives 0.7553 and 0.8383 with no training and no threshold, so the accuracy price of parsimony is only about 0.06 AUROC."
+
+4. **"Your hybrid model — did it work?"**  
+   *Answer:* "Not on rate tracking, and I report that as null. M12c, a 32-parameter hybrid TCN plus switching HMM, differs from the 30-parameter switching HMM by −0.004 bpm on 1 Hz, p = 0.83. It does provide an exact clean-phantom physics gate — zero neural perturbation across all 14 clean scenarios, minimum P(Clean) 0.9871 — but it blurs quiet pauses into clean windows, giving only a 0.047 posterior margin. The honest summary is that the hybrid buys a safety guarantee, not accuracy."
+
+5. **"You said online ACI is impossible at the bedside. Did you solve that?"**  
+   *Answer:* "I did not make it deployable, and I would not claim to. Online ACI needs the reference rate after every window, so it stays shadow-mode only and L5 remains blocked. What I built post-submission is the shadow-mode study my thesis proposed: regime-split Mondrian ACI at γ = 0.02. Unstratified ACI leaves a 9 to 11 percentage-point coverage gap between clean and RBM windows, because one miscoverage level cannot serve both residual distributions. Splitting the adaptation per regime collapses that gap to under 1 percentage point at essentially unchanged width — and holds about 81% coverage at roughly 17 bpm, under half the 38.59 bpm my valid static product split required. The caveat is patient-level: worst-infant coverage is 69%."
+
+6. **"Why is the 80% Mondrian interval 98% wide and 37–49 bpm?"**  
+   *Answer:* "Because product α-splitting at K_cal = 10 is already at its rank ceiling, and stratifying by regime subdivides the calibration set again. The result is conservative to the point of being unusable, which confirms rather than fixes the finite-K ceiling in Chapter 5. That is exactly why the shadow-mode ACI result matters: adaptivity, not more calibration patients, is what makes these intervals narrow enough to act on.""
